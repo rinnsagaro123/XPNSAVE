@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="category_color_palette">
+        <item>#6C5CE7</item>
+        <item>#A29BFE</item>
+        <item>#0984E3</item>
+        <item>#74B9FF</item>
+        <item>#00CEC9</item>
+        <item>#00B894</item>
+        <item>#55EFC4</item>
+        <item>#FDCB6E</item>
+        <item>#FFEAA7</item>
+        <item>#E17055</item>
+        <item>#FF7675</item>
+        <item>#D63031</item>
+        <item>#E84393</item>
+        <item>#FD79A8</item>
+        <item>#636E72</item>
+        <item>#2D3436</item>
+        <item>#6C5C4F</item>
+        <item>#B2BEC3</item>
+    </string-array>
+</resources>

@@ -1,0 +1,35 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <style name="Base.Theme.XPNSAVE"
+        parent="Theme.Material3.Light.NoActionBar">
+
+        <item name="android:windowBackground">#FFFFFF</item>
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="p">shortEdges</item>
+
+    </style>
+
+    <style name="Theme.XPNSAVE"
+        parent="Base.Theme.XPNSAVE" />
+
+    <style name="Theme.App.Starting"
+        parent="Theme.SplashScreen">
+
+        <item name="windowSplashScreenBackground">
+            @android:color/white
+        </item>
+
+        <item name="windowSplashScreenAnimatedIcon">
+            @drawable/logo_icon
+        </item>
+
+        <item name="postSplashScreenTheme">
+            @style/Theme.XPNSAVE
+        </item>
+
+    </style>
+
+</resources>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ~4–5 list rows; list scrolls for more -->
+    <dimen name="dropdown_max_height">200dp</dimen>
+</resources>

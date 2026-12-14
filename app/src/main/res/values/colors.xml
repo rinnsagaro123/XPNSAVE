@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+    <color name="background">#F7F8FC</color>
+    <color name="text_primary">#1A1A2E</color>
+    <color name="text_secondary">#6B7280</color>
+    <color name="expense_red">#E63946</color>
+    <color name="balance_green">#2A9D8F</color>
+    <color name="table_header_bg">#E8ECF4</color>
+    <color name="chart_slice_1">#1A1A2E</color>
+    <color name="chart_slice_2">#4B5563</color>
+    <color name="chart_slice_3">#6B7280</color>
+    <color name="chart_slice_4">#9CA3AF</color>
+    <color name="chart_slice_5">#374151</color>
+    <color name="chart_slice_6">#D1D5DB</color>
+</resources>
