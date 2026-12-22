@@ -12,6 +12,7 @@ import com.example.xpnsave.data.PlanCategoryFund;
 import com.example.xpnsave.data.PlanCategoryFundWallet;
 import com.example.xpnsave.data.SpendPlanGroup;
 import com.example.xpnsave.data.SpendPlanItem;
+import com.example.xpnsave.data.SpendPlanLegacySeeds;
 import com.example.xpnsave.data.WalletBudgetGroup;
 import com.example.xpnsave.data.WalletCategoryBudget;
 
@@ -155,6 +156,7 @@ public final class DataBackup {
         database.spendPlanDao().insert(spendPlanFromJson(plans.getJSONObject(i)));
       }
     }
+    SpendPlanLegacySeeds.clearEmptyLegacySeedGroups(database);
     if (root.has("planCategoryFolders") && !root.isNull("planCategoryFolders")) {
       JSONArray folders = root.getJSONArray("planCategoryFolders");
       for (int i = 0; i < folders.length(); i++) {

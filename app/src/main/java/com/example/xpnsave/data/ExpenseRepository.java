@@ -1032,57 +1032,6 @@ public class ExpenseRepository {
     return result;
   }
 
-  public List<CategoryMoneySummary> getCategoryMoneySummaries(
-      long periodStartInclusive, long periodEndExclusive) {
-    Map<Long, Category> categoriesById = new HashMap<>();
-    for (Category category : database.categoryDao().getAll()) {
-      categoriesById.put(category.id, category);
-    }
-    Map<Long, Double> walletPlanned = new HashMap<>();
-    for (CategoryAmountSum row : database.walletBudgetDao().sumPlannedGroupedByCategory()) {
-      walletPlanned.put(row.categoryId, row.total);
-    }
-    Map<Long, Double> profilePlanned = new HashMap<>();
-    for (CategoryBudget budget : database.budgetDao().getAll()) {
-      profilePlanned.put(budget.categoryId, budget.monthlyLimit);
-    }
-    Map<Long, Double> spentByCategory = new HashMap<>();
-    for (CategoryAmountSum row :
-        database
-            .expenseDao()
-            .sumExpensesGroupedByCategoryBetween(periodStartInclusive, periodEndExclusive)) {
-      spentByCategory.put(row.categoryId, row.total);
-    }
-    java.util.HashSet<Long> categoryIds = new java.util.HashSet<>();
-    categoryIds.addAll(walletPlanned.keySet());
-    categoryIds.addAll(profilePlanned.keySet());
-    categoryIds.addAll(spentByCategory.keySet());
-    List<CategoryMoneySummary> result = new ArrayList<>();
-    for (Long categoryId : categoryIds) {
-      Category category = categoriesById.get(categoryId);
-      if (category == null) {
-        continue;
-      }
-      CategoryMoneySummary row = new CategoryMoneySummary();
-      row.category = category;
-      row.walletPlanned = walletPlanned.getOrDefault(categoryId, 0.0);
-      row.profilePlanned = profilePlanned.getOrDefault(categoryId, 0.0);
-      row.spent = spentByCategory.getOrDefault(categoryId, 0.0);
-      if (!row.isEmpty()) {
-        result.add(row);
-      }
-    }
-    result.sort(
-        (a, b) -> {
-          int bySpent = Double.compare(b.spent, a.spent);
-          if (bySpent != 0) {
-            return bySpent;
-          }
-          return a.category.name.compareToIgnoreCase(b.category.name);
-        });
-    return result;
-  }
-
   public void setCategoryBudget(long categoryId, double monthlyLimit) {
 
     if (monthlyLimit <= 0) {

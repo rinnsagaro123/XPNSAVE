@@ -20,7 +20,7 @@
             android:layout_height="wrap_content"
             android:textColor="@color/text_secondary"
             android:textSize="13sp"
-            tools:text="Initial future expenses" />
+            tools:text="Holiday gifts" />
 
         <TextView
             android:id="@+id/planPickItem"

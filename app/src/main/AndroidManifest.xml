@@ -35,11 +35,6 @@
             android:parentActivityName=".MainActivity" />
 
         <activity
-            android:name=".ui.categories.CategoryMoneyTotalsActivity"
-            android:exported="false"
-            android:parentActivityName=".MainActivity" />
-
-        <activity
             android:name=".ui.archive.ArchiveActivity"
             android:exported="false"
             android:parentActivityName=".MainActivity" />
