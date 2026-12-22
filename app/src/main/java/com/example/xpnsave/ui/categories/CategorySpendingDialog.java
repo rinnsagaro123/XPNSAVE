@@ -14,8 +14,12 @@ import com.example.xpnsave.data.Category;
 import com.example.xpnsave.data.ExpenseRepository;
 import com.example.xpnsave.data.PaymentSource;
 import com.example.xpnsave.data.TransactionWithDetails;
+import com.example.xpnsave.ui.home.DashboardPeriodHelper;
+import com.example.xpnsave.ui.home.WalletBudgetPeriodPrefs;
+import com.example.xpnsave.util.DialogUi;
 import com.example.xpnsave.util.MoneyFormat;
 
+import java.util.Calendar;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +31,39 @@ public final class CategorySpendingDialog {
   public static void showAllTime(
       FragmentActivity host, ExpenseRepository repository, Category category) {
     show(host, repository, category, null, null, null, null, null);
+  }
+
+  /** Uses the same dashboard period prefs as Home / wallet period picker. */
+  public static void showForWalletDashboardPeriod(
+      FragmentActivity host,
+      ExpenseRepository repository,
+      Category category,
+      long sourceId,
+      String walletName) {
+    showForWalletDashboardPeriod(host, repository, category, sourceId, walletName, null);
+  }
+
+  public static void showForWalletDashboardPeriod(
+      FragmentActivity host,
+      ExpenseRepository repository,
+      Category category,
+      long sourceId,
+      String walletName,
+      @Nullable com.example.xpnsave.ui.home.DashboardPeriod periodOverride) {
+    Calendar now = Calendar.getInstance();
+    com.example.xpnsave.ui.home.DashboardPeriod period =
+        periodOverride != null ? periodOverride : WalletBudgetPeriodPrefs.getPeriod(host);
+    DashboardPeriodHelper.Range range = DashboardPeriodHelper.rangeFor(period, now);
+    String periodLabel = DashboardPeriodHelper.labelFor(host, period, now);
+    showForWalletPeriod(
+        host,
+        repository,
+        category,
+        sourceId,
+        walletName,
+        periodLabel,
+        range.startInclusive,
+        range.endExclusive);
   }
 
   public static void showForWalletPeriod(
@@ -49,6 +86,24 @@ public final class CategorySpendingDialog {
         periodEndExclusive);
   }
 
+  public static void showForCategoryPeriod(
+      FragmentActivity host,
+      ExpenseRepository repository,
+      Category category,
+      String periodLabel,
+      long periodStartInclusive,
+      long periodEndExclusive) {
+    show(
+        host,
+        repository,
+        category,
+        null,
+        null,
+        periodLabel,
+        periodStartInclusive,
+        periodEndExclusive);
+  }
+
   private static void show(
       FragmentActivity host,
       ExpenseRepository repository,
@@ -63,10 +118,15 @@ public final class CategorySpendingDialog {
     }
 
     List<TransactionWithDetails> rows;
-    if (sourceId != null && periodStartInclusive != null && periodEndExclusive != null) {
+    boolean hasRange = periodStartInclusive != null && periodEndExclusive != null;
+    if (sourceId != null && hasRange) {
       rows =
           repository.getExpensesForCategoryWalletInRange(
               category.id, sourceId, periodStartInclusive, periodEndExclusive);
+    } else if (hasRange) {
+      rows =
+          repository.getExpensesForCategoryInRange(
+              category.id, periodStartInclusive, periodEndExclusive);
     } else {
       rows = repository.getExpensesForCategory(category.id);
     }
@@ -87,6 +147,9 @@ public final class CategorySpendingDialog {
     if (sourceId != null && !TextUtils.isEmpty(walletName) && !TextUtils.isEmpty(periodLabel)) {
       subtitle.setText(
           host.getString(R.string.category_spending_subtitle_wallet_period, walletName, periodLabel));
+    } else if (!TextUtils.isEmpty(periodLabel)) {
+      subtitle.setText(
+          host.getString(R.string.category_spending_subtitle_period, periodLabel));
     } else {
       subtitle.setText(R.string.category_spending_subtitle_all);
     }
@@ -108,10 +171,10 @@ public final class CategorySpendingDialog {
     empty.setVisibility(isEmpty ? android.view.View.VISIBLE : android.view.View.GONE);
     list.setVisibility(isEmpty ? android.view.View.GONE : android.view.View.VISIBLE);
 
-    new AlertDialog.Builder(host)
-        .setTitle(host.getString(R.string.category_spending_title, category.name))
-        .setView(view)
-        .setPositiveButton(android.R.string.ok, null)
-        .show();
+    DialogUi.show(
+        new AlertDialog.Builder(host)
+            .setTitle(host.getString(R.string.category_spending_title, category.name))
+            .setView(view)
+            .setPositiveButton(android.R.string.ok, null));
   }
 }

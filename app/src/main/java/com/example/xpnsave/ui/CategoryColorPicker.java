@@ -14,6 +14,7 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.FragmentActivity;
 
 import com.example.xpnsave.R;
+import com.example.xpnsave.util.DialogUi;
 import com.google.android.material.button.MaterialButton;
 
 public final class CategoryColorPicker {
@@ -177,19 +178,19 @@ public final class CategoryColorPicker {
     satBar.setOnSeekBarChangeListener(listener);
     valBar.setOnSeekBarChangeListener(listener);
 
-    new AlertDialog.Builder(activity)
-        .setTitle(R.string.category_color_custom)
-        .setView(content)
-        .setPositiveButton(
-            R.string.save,
-            (d, w) -> {
-              float[] out = new float[3];
-              out[0] = hueBar.getProgress();
-              out[1] = satBar.getProgress() / 100f;
-              out[2] = valBar.getProgress() / 100f;
-              selectColor(Color.HSVToColor(out));
-            })
-        .setNegativeButton(android.R.string.cancel, null)
-        .show();
+    DialogUi.show(
+        new AlertDialog.Builder(activity)
+            .setTitle(R.string.category_color_custom)
+            .setView(content)
+            .setPositiveButton(
+                R.string.save,
+                (d, w) -> {
+                  float[] out = new float[3];
+                  out[0] = hueBar.getProgress();
+                  out[1] = satBar.getProgress() / 100f;
+                  out[2] = valBar.getProgress() / 100f;
+                  selectColor(Color.HSVToColor(out));
+                })
+            .setNegativeButton(android.R.string.cancel, null));
   }
 }

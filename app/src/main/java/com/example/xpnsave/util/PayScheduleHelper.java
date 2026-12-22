@@ -1,6 +1,5 @@
 package com.example.xpnsave.util;
 
-import com.example.xpnsave.data.RecurringExpense;
 import com.example.xpnsave.data.SalarySettings;
 
 import java.text.DateFormat;
@@ -104,27 +103,6 @@ public final class PayScheduleHelper {
       return startOfDayMillis(settings.biweeklyAnchorMillis);
     }
     return startOfMonthMillis(now);
-  }
-
-  public static boolean isRecurringDueInCycle(
-      RecurringExpense recurring, long cycleStartMillis, Calendar now) {
-    if (!recurring.active) {
-      return false;
-    }
-    if (recurring.lastPostedMillis >= cycleStartMillis) {
-      return false;
-    }
-    if (RecurringExpense.INTERVAL_MONTHLY.equals(recurring.intervalType)) {
-      int dueDay = Math.max(1, Math.min(28, recurring.dayOfMonth));
-      return now.get(Calendar.DAY_OF_MONTH) >= dueDay;
-    }
-    if (RecurringExpense.INTERVAL_BIWEEKLY.equals(recurring.intervalType)) {
-      return true;
-    }
-    if (RecurringExpense.INTERVAL_WEEKLY.equals(recurring.intervalType)) {
-      return true;
-    }
-    return false;
   }
 
   public static long startOfMonthMillis(Calendar calendar) {

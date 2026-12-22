@@ -1,6 +1,8 @@
 package com.example.xpnsave.ui;
 
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -21,13 +23,17 @@ import com.example.xpnsave.data.Category;
 import com.example.xpnsave.data.ExpenseRepository;
 import com.example.xpnsave.data.PaymentSource;
 import com.example.xpnsave.data.TransactionWithDetails;
+import com.example.xpnsave.util.DialogUi;
+import com.example.xpnsave.ui.EditExpenseDialogFragment;
 import com.example.xpnsave.ui.AddReceiveDialogFragment;
 import com.example.xpnsave.ui.AddTransferDialogFragment;
 import com.example.xpnsave.ui.EditReceiveDialogFragment;
 import com.example.xpnsave.ui.EditTransferDialogFragment;
 import com.example.xpnsave.ui.expenses.ExpenseLedgerAdapter;
 import com.example.xpnsave.ui.expenses.ExpenseListHelper;
-import com.example.xpnsave.ui.expenses.ExpensePeriod;
+import com.example.xpnsave.ui.expenses.LedgerListPeriod;
+import com.example.xpnsave.ui.expenses.LedgerPeriodDialog;
+import com.example.xpnsave.ui.expenses.LedgerPeriodPrefs;
 import com.example.xpnsave.ui.expenses.ExpenseSort;
 import com.example.xpnsave.ui.expenses.LedgerSection;
 import com.example.xpnsave.ui.ledger.BalanceTimelineHelper;
@@ -41,13 +47,22 @@ import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
 import com.google.android.material.textfield.TextInputEditText;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class ExpensesFragment extends Fragment {
 
+  public static final String ARG_OPEN_SECTION = "open_section";
+  public static final String SECTION_EXPENSE = "expense";
+  public static final String SECTION_INCOME = "income";
+
   private static final long FILTER_ALL = -1;
+  private static final int LEDGER_PAGE_SIZE = 25;
 
   private ExpenseRepository repository;
   private ExpenseLedgerAdapter ledgerAdapter;
@@ -61,17 +76,30 @@ public class ExpensesFragment extends Fragment {
   private TextView summaryTotal;
   private TextView summaryCount;
   private TextView expensesEmptyText;
+  private TextView ledgerListPageSummary;
+  private MaterialButton ledgerListLoadMore;
   private MaterialButton sortButton;
   private MaterialButton toggleFiltersButton;
+  private MaterialButton ledgerPeriodPickerButton;
   private View filtersPanel;
   private TextInputEditText searchInput;
 
   private boolean filtersExpanded;
-  private ExpensePeriod period = ExpensePeriod.MONTH;
+  private LedgerListPeriod period = LedgerListPeriod.MONTH;
   private ExpenseSort sort = ExpenseSort.NEWEST;
   private long categoryFilterId = FILTER_ALL;
   private long sourceFilterId = FILTER_ALL;
   private String searchQuery = "";
+
+  private ExecutorService ledgerLoader;
+  private final Handler mainHandler = new Handler(Looper.getMainLooper());
+  private final AtomicInteger listLoadGeneration = new AtomicInteger();
+  private List<TransactionWithDetails> cachedFiltered = new ArrayList<>();
+  private int listDisplayOffset;
+  private int listTotalCount;
+  private boolean listLoading;
+  private Map<Long, FlowHistoryLine> cachedBalanceByTransactionId;
+  private double cachedFlowBalanceAnchor;
 
   @Nullable
   @Override
@@ -91,6 +119,9 @@ public class ExpensesFragment extends Fragment {
     summaryTotal = view.findViewById(R.id.expenseSummaryTotal);
     summaryCount = view.findViewById(R.id.expenseSummaryCount);
     expensesEmptyText = view.findViewById(R.id.expensesEmptyText);
+    ledgerListPageSummary = view.findViewById(R.id.expenseListPageSummary);
+    ledgerListLoadMore = view.findViewById(R.id.expenseListLoadMore);
+    ledgerListLoadMore.setOnClickListener(v -> loadMoreLedgerPage());
     sortButton = view.findViewById(R.id.expenseSortButton);
     toggleFiltersButton = view.findViewById(R.id.toggleFiltersButton);
     filtersPanel = view.findViewById(R.id.expenseFiltersPanel);
@@ -154,15 +185,13 @@ public class ExpensesFragment extends Fragment {
           } else {
             ledgerSection = LedgerSection.EXPENSE;
           }
+          loadPeriodFromPrefs();
+          updatePeriodPickerButton();
           applyLedgerSectionUi();
           refresh();
         });
 
-    filtersPanel.setVisibility(View.GONE);
-    toggleFiltersButton.setVisibility(View.GONE);
-    if (sortButton != null) {
-      sortButton.setVisibility(View.GONE);
-    }
+    filtersPanel.setVisibility(filtersExpanded ? View.VISIBLE : View.GONE);
     toggleFiltersButton.setOnClickListener(
         v -> {
           filtersExpanded = !filtersExpanded;
@@ -170,7 +199,8 @@ public class ExpensesFragment extends Fragment {
           updateToggleFiltersLabel();
         });
 
-    setupPeriodChips(view);
+    ledgerPeriodPickerButton = view.findViewById(R.id.ledgerPeriodPickerButton);
+    setupPeriodPicker();
     initFilterChipListeners(view);
     rebuildFilterChips(view);
 
@@ -179,7 +209,104 @@ public class ExpensesFragment extends Fragment {
     sortButton.setOnClickListener(v -> showSortDialog());
 
     addExpenseFab.setOnClickListener(v -> openAddForCurrentSection());
+
+    if (ledgerLoader == null || ledgerLoader.isShutdown()) {
+      ledgerLoader = Executors.newSingleThreadExecutor();
+    }
+
+    applyOpenSectionFromArguments(view);
+    loadPeriodFromPrefs();
+    updatePeriodPickerButton();
     applyLedgerSectionUi();
+  }
+
+  @Override
+  public void onDestroyView() {
+    listLoadGeneration.incrementAndGet();
+    super.onDestroyView();
+  }
+
+  @Override
+  public void onDestroy() {
+    if (ledgerLoader != null) {
+      ledgerLoader.shutdownNow();
+      ledgerLoader = null;
+    }
+    super.onDestroy();
+  }
+
+  private void applyOpenSectionFromArguments(View view) {
+    Bundle args = getArguments();
+    if (args == null) {
+      return;
+    }
+    String section = args.getString(ARG_OPEN_SECTION);
+    if (SECTION_INCOME.equals(section)) {
+      selectLedgerSectionChip(view, LedgerSection.INCOME);
+    } else if (SECTION_EXPENSE.equals(section)) {
+      selectLedgerSectionChip(view, LedgerSection.EXPENSE);
+    }
+  }
+
+  public void showLedgerSection(LedgerSection section) {
+    if (!isAdded()) {
+      return;
+    }
+    View root = getView();
+    if (root == null) {
+      return;
+    }
+    selectLedgerSectionChip(root, section);
+    loadPeriodFromPrefs();
+    updatePeriodPickerButton();
+    applyLedgerSectionUi();
+    refresh();
+  }
+
+  private void selectLedgerSectionChip(View root, LedgerSection section) {
+    ledgerSection = section;
+    int chipId =
+        section == LedgerSection.INCOME
+            ? R.id.ledgerSectionReceived
+            : (section == LedgerSection.TRANSFER
+                ? R.id.ledgerSectionTransfers
+                : R.id.ledgerSectionExpenses);
+    Chip chip = root.findViewById(chipId);
+    if (chip != null) {
+      chip.setChecked(true);
+    }
+  }
+
+  @Override
+  public void onResume() {
+    super.onResume();
+    loadPeriodFromPrefs();
+    updatePeriodPickerButton();
+    refresh();
+  }
+
+  private void loadPeriodFromPrefs() {
+    if (ledgerSection == LedgerSection.INCOME) {
+      period = LedgerPeriodPrefs.getIncomePeriod(requireContext());
+    } else {
+      period = LedgerPeriodPrefs.getExpensePeriod(requireContext());
+    }
+  }
+
+  private void updatePeriodPickerButton() {
+    if (ledgerPeriodPickerButton != null && isAdded()) {
+      ledgerPeriodPickerButton.setText(ExpenseListHelper.periodLabel(requireContext(), period));
+    }
+  }
+
+  private void persistPeriodAndRefreshHome() {
+    if (ledgerSection == LedgerSection.INCOME) {
+      LedgerPeriodPrefs.setIncomePeriod(requireContext(), period);
+    } else {
+      LedgerPeriodPrefs.setExpensePeriod(requireContext(), period);
+    }
+    updatePeriodPickerButton();
+    refresh();
   }
 
   private void applyLedgerSectionUi() {
@@ -207,87 +334,238 @@ public class ExpensesFragment extends Fragment {
     transactionList.setAdapter(expenses ? ledgerAdapter : flowAdapter);
   }
 
-  @Override
-  public void onResume() {
-    super.onResume();
-    repository.processAutomaticPayCycle();
-    refresh();
-  }
-
   public void refresh() {
     if (repository == null) {
       return;
     }
-    updateSummary();
+    final int generation = listLoadGeneration.incrementAndGet();
+    listLoading = true;
+    updateListFooterUi();
 
-    Map<Long, String> walletNames = new HashMap<>();
-    for (PaymentSource source : repository.getPaymentSources()) {
-      walletNames.put(source.id, source.name);
+    if (ledgerLoader == null || ledgerLoader.isShutdown()) {
+      listLoading = false;
+      return;
     }
-    flowAdapter.setWalletNames(walletNames);
 
+    final LedgerSection section = ledgerSection;
+    final LedgerListPeriod periodSnap = period;
+    final ExpenseSort sortSnap = sort;
+    final long categorySnap = categoryFilterId;
+    final long sourceSnap = sourceFilterId;
+    final String searchSnap = searchQuery != null ? searchQuery : "";
+
+    ledgerLoader.execute(
+        () -> {
+          LedgerLoadPayload payload =
+              buildLedgerPayload(
+                  section, periodSnap, sortSnap, categorySnap, sourceSnap, searchSnap);
+          mainHandler.post(
+              () -> {
+                if (!isAdded() || generation != listLoadGeneration.get()) {
+                  return;
+                }
+                applyLedgerPayload(section, payload);
+              });
+        });
+  }
+
+  private static final class LedgerLoadPayload {
+    Map<Long, String> walletNames;
     Map<Long, FlowHistoryLine> balanceByTransactionId;
     boolean walletScopedBalance;
-    if (sourceFilterId > FILTER_ALL) {
-      PaymentSource filteredWallet = repository.getPaymentSource(sourceFilterId);
+    Long perspectiveWalletId;
+    MoneyFlowListAdapter.BalanceMode balanceMode;
+    double flowBalanceAnchor;
+    List<TransactionWithDetails> filtered;
+    List<TransactionWithDetails> summaryFiltered;
+    int emptyTextRes;
+  }
+
+  private LedgerLoadPayload buildLedgerPayload(
+      LedgerSection section,
+      LedgerListPeriod periodSnap,
+      ExpenseSort sortSnap,
+      long categorySnap,
+      long sourceSnap,
+      String searchSnap) {
+    LedgerLoadPayload payload = new LedgerLoadPayload();
+    payload.walletNames = new HashMap<>();
+    for (PaymentSource source : repository.getPaymentSources()) {
+      payload.walletNames.put(source.id, source.name);
+    }
+
+    if (sourceSnap > FILTER_ALL) {
+      PaymentSource filteredWallet = repository.getPaymentSource(sourceSnap);
       double anchor = filteredWallet != null ? filteredWallet.balance : 0;
-      balanceByTransactionId =
+      payload.flowBalanceAnchor = anchor;
+      payload.balanceByTransactionId =
           BalanceTimelineHelper.indexByTransactionId(
               BalanceTimelineHelper.forWallet(
-                  repository.getWalletHistory(sourceFilterId), sourceFilterId, anchor));
-      walletScopedBalance = true;
-      flowAdapter.setPerspectiveWalletId(sourceFilterId);
-      flowAdapter.setBalanceTimeline(MoneyFlowListAdapter.BalanceMode.WALLET, anchor);
+                  repository.getWalletHistory(sourceSnap), sourceSnap, anchor));
+      payload.walletScopedBalance = true;
+      payload.perspectiveWalletId = sourceSnap;
+      payload.balanceMode = MoneyFlowListAdapter.BalanceMode.WALLET;
     } else {
       double total = repository.getTotalBalance();
-      balanceByTransactionId =
+      payload.flowBalanceAnchor = total;
+      payload.balanceByTransactionId =
           BalanceTimelineHelper.indexByTransactionId(
               BalanceTimelineHelper.forTotalMoney(repository.getTransactions(), total));
-      walletScopedBalance = false;
-      flowAdapter.setPerspectiveWalletId(null);
-      flowAdapter.setBalanceTimeline(MoneyFlowListAdapter.BalanceMode.TOTAL_MONEY, total);
+      payload.walletScopedBalance = false;
+      payload.perspectiveWalletId = null;
+      payload.balanceMode = MoneyFlowListAdapter.BalanceMode.TOTAL_MONEY;
     }
-    flowAdapter.setBalanceByTransactionId(balanceByTransactionId);
-    ledgerAdapter.setWalletScopedBalance(walletScopedBalance);
 
-    List<TransactionWithDetails> filtered;
-    if (ledgerSection == LedgerSection.INCOME) {
-      filtered =
+    if (section == LedgerSection.INCOME) {
+      List<TransactionWithDetails> all = repository.getIncomeTransactions();
+      payload.filtered =
+          FlowListHelper.filterIncome(all, periodSnap, sourceSnap, searchSnap, sortSnap);
+      payload.summaryFiltered =
           FlowListHelper.filterIncome(
-              repository.getIncomeTransactions(),
-              period,
-              sourceFilterId,
-              searchQuery,
-              sort);
-      flowAdapter.setItems(filtered);
-      expensesEmptyText.setText(R.string.no_income_match);
-    } else if (ledgerSection == LedgerSection.TRANSFER) {
-      filtered =
+              all, periodSnap, FILTER_ALL, "", ExpenseSort.NEWEST);
+      payload.emptyTextRes = R.string.no_income_match;
+    } else if (section == LedgerSection.TRANSFER) {
+      List<TransactionWithDetails> all = repository.getTransferTransactions();
+      payload.filtered =
+          FlowListHelper.filterTransfers(all, periodSnap, sourceSnap, searchSnap, sortSnap);
+      payload.summaryFiltered =
           FlowListHelper.filterTransfers(
-              repository.getTransferTransactions(),
-              period,
-              sourceFilterId,
-              searchQuery,
-              sort);
-      flowAdapter.setItems(filtered);
-      expensesEmptyText.setText(R.string.no_transfers_match);
+              all, periodSnap, FILTER_ALL, "", ExpenseSort.NEWEST);
+      payload.emptyTextRes = R.string.no_transfers_match;
     } else {
-      filtered =
+      List<TransactionWithDetails> all = repository.getExpenseTransactions();
+      payload.filtered =
           ExpenseListHelper.filterAndSort(
-              repository.getExpenseTransactions(),
-              period,
-              categoryFilterId,
-              sourceFilterId,
-              searchQuery,
-              sort);
-      ledgerAdapter.setItems(
-          ExpenseListHelper.withDateHeaders(filtered, balanceByTransactionId));
-      expensesEmptyText.setText(R.string.no_expenses_match);
+              all, periodSnap, categorySnap, sourceSnap, searchSnap, sortSnap);
+      payload.summaryFiltered =
+          ExpenseListHelper.filterAndSort(
+              all, periodSnap, FILTER_ALL, FILTER_ALL, "", ExpenseSort.NEWEST);
+      payload.emptyTextRes = R.string.no_expenses_match;
     }
-    expensesEmptyText.setVisibility(filtered.isEmpty() ? View.VISIBLE : View.GONE);
+    return payload;
+  }
 
+  private void applyLedgerPayload(LedgerSection section, LedgerLoadPayload payload) {
+    flowAdapter.setWalletNames(payload.walletNames);
+    cachedBalanceByTransactionId = payload.balanceByTransactionId;
+    cachedFlowBalanceAnchor = payload.flowBalanceAnchor;
+
+    flowAdapter.setPerspectiveWalletId(payload.perspectiveWalletId);
+    flowAdapter.setBalanceTimeline(payload.balanceMode, payload.flowBalanceAnchor);
+    flowAdapter.setBalanceByTransactionId(payload.balanceByTransactionId);
+    ledgerAdapter.setWalletScopedBalance(payload.walletScopedBalance);
+
+    cachedFiltered =
+        payload.filtered != null ? new ArrayList<>(payload.filtered) : new ArrayList<>();
+    listTotalCount = cachedFiltered.size();
+    listDisplayOffset = 0;
+
+    applySummaryUi(section, payload.summaryFiltered);
+    expensesEmptyText.setText(payload.emptyTextRes);
+    applyLedgerFirstPage(section);
+
+    listLoading = false;
+    updateListFooterUi();
     updateSortButtonLabel();
     updateToggleFiltersLabel();
+  }
+
+  private void applySummaryUi(LedgerSection section, List<TransactionWithDetails> summaryFiltered) {
+    String periodSuffix = ExpenseListHelper.periodLabel(requireContext(), period);
+
+    int count = summaryFiltered != null ? summaryFiltered.size() : 0;
+    double sum = ExpenseListHelper.sum(summaryFiltered != null ? summaryFiltered : List.of());
+    summaryTotal.setText(MoneyFormat.format(sum));
+
+    if (section == LedgerSection.INCOME) {
+      summaryCount.setText(getString(R.string.income_count, count));
+      summaryLabel.setText(getString(R.string.summary_received, periodSuffix));
+      summaryTotal.setTextColor(ContextCompat.getColor(requireContext(), R.color.balance_green));
+    } else if (section == LedgerSection.TRANSFER) {
+      summaryCount.setText(getString(R.string.transfer_count, count));
+      summaryLabel.setText(getString(R.string.summary_transfers, periodSuffix));
+      summaryTotal.setTextColor(ContextCompat.getColor(requireContext(), R.color.text_primary));
+    } else {
+      summaryCount.setText(getString(R.string.transaction_count, count));
+      summaryLabel.setText(periodSuffix);
+      summaryTotal.setTextColor(ContextCompat.getColor(requireContext(), R.color.expense_red));
+    }
+  }
+
+  private void applyLedgerFirstPage(LedgerSection section) {
+    listDisplayOffset = 0;
+    if (cachedFiltered.isEmpty()) {
+      if (section == LedgerSection.EXPENSE) {
+        ledgerAdapter.setItems(List.of());
+      } else {
+        flowAdapter.setItems(List.of());
+      }
+      return;
+    }
+    int end = Math.min(LEDGER_PAGE_SIZE, cachedFiltered.size());
+    List<TransactionWithDetails> page = cachedFiltered.subList(0, end);
+    if (section == LedgerSection.EXPENSE) {
+      ledgerAdapter.setItems(
+          ExpenseListHelper.withDateHeaders(page, cachedBalanceByTransactionId));
+    } else {
+      flowAdapter.setItemsGroupedByDay(page);
+    }
+    listDisplayOffset = end;
+  }
+
+  private void loadMoreLedgerPage() {
+    if (listLoading || listDisplayOffset >= cachedFiltered.size()) {
+      return;
+    }
+    int start = listDisplayOffset;
+    int end = Math.min(start + LEDGER_PAGE_SIZE, cachedFiltered.size());
+    List<TransactionWithDetails> chunk = new ArrayList<>(cachedFiltered.subList(start, end));
+
+    if (ledgerSection == LedgerSection.EXPENSE) {
+      ledgerAdapter.appendItems(
+          ExpenseListHelper.withDateHeaders(chunk, cachedBalanceByTransactionId));
+    } else {
+      double balanceAfterNewestInPage;
+      if (flowAdapter.getLoadedTransactionCount() == 0) {
+        balanceAfterNewestInPage = cachedFlowBalanceAnchor;
+      } else {
+        balanceAfterNewestInPage = flowAdapter.getBalanceBeforeLastTransaction();
+      }
+      flowAdapter.appendPageGroupedByDay(chunk, balanceAfterNewestInPage);
+    }
+    listDisplayOffset = end;
+    updateListFooterUi();
+  }
+
+  private void updateListFooterUi() {
+    if (ledgerListPageSummary == null || ledgerListLoadMore == null) {
+      return;
+    }
+    int loaded =
+        ledgerSection == LedgerSection.EXPENSE
+            ? ledgerAdapter.getLoadedTransactionCount()
+            : flowAdapter.getLoadedTransactionCount();
+    int total = listTotalCount;
+    boolean empty = total == 0 && !listLoading;
+    expensesEmptyText.setVisibility(empty ? View.VISIBLE : View.GONE);
+
+    if (total > 0) {
+      ledgerListPageSummary.setVisibility(View.VISIBLE);
+      ledgerListPageSummary.setText(
+          getString(R.string.home_flow_log_page_summary, loaded, total));
+    } else {
+      ledgerListPageSummary.setVisibility(View.GONE);
+    }
+
+    boolean showLoadMore = loaded < total || listLoading;
+    ledgerListLoadMore.setVisibility(showLoadMore ? View.VISIBLE : View.GONE);
+    if (listLoading) {
+      ledgerListLoadMore.setEnabled(false);
+      ledgerListLoadMore.setText(R.string.home_flow_log_loading);
+    } else {
+      ledgerListLoadMore.setEnabled(true);
+      ledgerListLoadMore.setText(R.string.home_flow_log_load_more);
+    }
   }
 
   private void updateToggleFiltersLabel() {
@@ -306,87 +584,27 @@ public class ExpensesFragment extends Fragment {
   private boolean hasActiveFilters() {
     boolean categoryActive =
         ledgerSection == LedgerSection.EXPENSE && categoryFilterId != FILTER_ALL;
-    return period != ExpensePeriod.MONTH
+    return period != LedgerListPeriod.MONTH
         || categoryActive
         || sourceFilterId != FILTER_ALL
         || (searchQuery != null && !searchQuery.isEmpty())
         || sort != ExpenseSort.NEWEST;
   }
 
-  private void updateSummary() {
-    List<TransactionWithDetails> filtered;
-    String periodSuffix;
-    switch (period) {
-      case TODAY:
-        periodSuffix = getString(R.string.summary_today);
-        break;
-      case ALL:
-        periodSuffix = getString(R.string.summary_all_time);
-        break;
-      case MONTH:
-      default:
-        periodSuffix = getString(R.string.summary_this_month);
-        break;
+  private void setupPeriodPicker() {
+    if (ledgerPeriodPickerButton == null) {
+      return;
     }
-
-    if (ledgerSection == LedgerSection.INCOME) {
-      filtered =
-          FlowListHelper.filterIncome(
-              repository.getIncomeTransactions(),
-              period,
-              FILTER_ALL,
-              "",
-              ExpenseSort.NEWEST);
-      summaryTotal.setText(MoneyFormat.format(ExpenseListHelper.sum(filtered)));
-      summaryCount.setText(getString(R.string.income_count, filtered.size()));
-      summaryLabel.setText(getString(R.string.summary_received, periodSuffix));
-      summaryTotal.setTextColor(ContextCompat.getColor(requireContext(), R.color.balance_green));
-    } else if (ledgerSection == LedgerSection.TRANSFER) {
-      filtered =
-          FlowListHelper.filterTransfers(
-              repository.getTransferTransactions(),
-              period,
-              FILTER_ALL,
-              "",
-              ExpenseSort.NEWEST);
-      summaryTotal.setText(MoneyFormat.format(ExpenseListHelper.sum(filtered)));
-      summaryCount.setText(getString(R.string.transfer_count, filtered.size()));
-      summaryLabel.setText(getString(R.string.summary_transfers, periodSuffix));
-      summaryTotal.setTextColor(ContextCompat.getColor(requireContext(), R.color.text_primary));
-    } else {
-      filtered =
-          ExpenseListHelper.filterAndSort(
-              repository.getExpenseTransactions(),
-              period,
-              FILTER_ALL,
-              FILTER_ALL,
-              "",
-              ExpenseSort.NEWEST);
-      summaryTotal.setText(MoneyFormat.format(ExpenseListHelper.sum(filtered)));
-      summaryCount.setText(getString(R.string.transaction_count, filtered.size()));
-      summaryLabel.setText(periodSuffix);
-      summaryTotal.setTextColor(ContextCompat.getColor(requireContext(), R.color.expense_red));
-    }
-  }
-
-  private void setupPeriodChips(View view) {
-    ChipGroup group = view.findViewById(R.id.periodChipGroup);
-    ((Chip) view.findViewById(R.id.periodMonth)).setChecked(true);
-    group.setOnCheckedStateChangeListener(
-        (chipGroup, checkedIds) -> {
-          if (checkedIds.isEmpty()) {
-            return;
-          }
-          int id = checkedIds.get(0);
-          if (id == R.id.periodToday) {
-            period = ExpensePeriod.TODAY;
-          } else if (id == R.id.periodAll) {
-            period = ExpensePeriod.ALL;
-          } else {
-            period = ExpensePeriod.MONTH;
-          }
-          refresh();
-        });
+    ledgerPeriodPickerButton.setOnClickListener(
+        v ->
+            LedgerPeriodDialog.show(
+                requireContext(),
+                period,
+                chosen -> {
+                  period = chosen;
+                  persistPeriodAndRefreshHome();
+                  updatePeriodPickerButton();
+                }));
   }
 
   private void initFilterChipListeners(View view) {
@@ -461,8 +679,8 @@ public class ExpensesFragment extends Fragment {
     if (searchInput != null) {
       searchInput.setText("");
     }
-    period = ExpensePeriod.MONTH;
-    ((Chip) requireView().findViewById(R.id.periodMonth)).setChecked(true);
+    period = LedgerListPeriod.MONTH;
+    updatePeriodPickerButton();
     rebuildFilterChips(requireView());
     updateToggleFiltersLabel();
     refresh();
@@ -476,28 +694,28 @@ public class ExpensesFragment extends Fragment {
           getString(R.string.sort_amount_high),
           getString(R.string.sort_amount_low)
         };
-    new AlertDialog.Builder(requireContext())
-        .setTitle(R.string.sort_by)
-        .setItems(
-            labels,
-            (d, which) -> {
-              switch (which) {
-                case 1:
-                  sort = ExpenseSort.OLDEST;
-                  break;
-                case 2:
-                  sort = ExpenseSort.AMOUNT_HIGH;
-                  break;
-                case 3:
-                  sort = ExpenseSort.AMOUNT_LOW;
-                  break;
-                default:
-                  sort = ExpenseSort.NEWEST;
-                  break;
-              }
-              refresh();
-            })
-        .show();
+    DialogUi.show(
+        new AlertDialog.Builder(requireContext())
+            .setTitle(R.string.sort_by)
+            .setItems(
+                labels,
+                (d, which) -> {
+                  switch (which) {
+                    case 1:
+                      sort = ExpenseSort.OLDEST;
+                      break;
+                    case 2:
+                      sort = ExpenseSort.AMOUNT_HIGH;
+                      break;
+                    case 3:
+                      sort = ExpenseSort.AMOUNT_LOW;
+                      break;
+                    default:
+                      sort = ExpenseSort.NEWEST;
+                      break;
+                  }
+                  refresh();
+                }));
   }
 
   private void updateSortButtonLabel() {
@@ -537,21 +755,22 @@ public class ExpensesFragment extends Fragment {
       titleRes = R.string.delete_transfer_title;
       messageRes = R.string.delete_transfer_message;
     }
-    new AlertDialog.Builder(requireContext())
-        .setTitle(titleRes)
-        .setMessage(messageRes)
-        .setPositiveButton(
-            R.string.archive_action,
-            (d, w) -> {
-              repository.deleteTransaction(item);
-              refresh();
-              if (requireActivity() instanceof MainActivity) {
-                MainActivity activity = (MainActivity) requireActivity();
-                activity.refreshCurrentTab();
-                activity.refreshHomeIfNeeded();
-              }
-            })
-        .setNegativeButton(android.R.string.cancel, null)
-        .show();
+    DialogUi.show(
+        new AlertDialog.Builder(requireContext())
+            .setTitle(titleRes)
+            .setMessage(messageRes)
+            .setPositiveButton(
+                R.string.archive_action,
+                (d, w) -> {
+                  repository.archiveTransaction(item);
+                  refresh();
+                  if (requireActivity() instanceof MainActivity) {
+                    MainActivity activity = (MainActivity) requireActivity();
+                    activity.refreshCurrentTab();
+                    activity.refreshHomeIfNeeded();
+                    activity.refreshCreditIfNeeded();
+                  }
+                })
+            .setNegativeButton(android.R.string.cancel, null));
   }
 }

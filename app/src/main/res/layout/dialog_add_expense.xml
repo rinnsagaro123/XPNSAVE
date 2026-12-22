@@ -4,9 +4,11 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:padding="8dp">
+    android:paddingHorizontal="4dp"
+    android:paddingVertical="8dp">
 
     <com.google.android.material.textfield.TextInputLayout
+        style="@style/Widget.Xpnsave.TextInput.Outlined"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:hint="@string/description">
@@ -15,49 +17,106 @@
             android:id="@+id/expenseDescription"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:inputType="textCapSentences" />
+            android:imeOptions="actionNext"
+            android:inputType="textCapSentences"
+            android:maxLines="2"
+            android:textColor="@color/text_primary"
+            android:textSize="16sp" />
     </com.google.android.material.textfield.TextInputLayout>
 
     <com.google.android.material.textfield.TextInputLayout
+        style="@style/Widget.Xpnsave.TextInput.Outlined"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="12dp"
         android:hint="@string/amount">
 
         <com.google.android.material.textfield.TextInputEditText
             android:id="@+id/expenseAmount"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:inputType="numberDecimal" />
+            android:imeOptions="actionNext"
+            android:inputType="numberDecimal"
+            android:textColor="@color/text_primary"
+            android:textSize="16sp" />
     </com.google.android.material.textfield.TextInputLayout>
 
     <com.google.android.material.textfield.TextInputLayout
-        style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox.ExposedDropdownMenu"
+        android:id="@+id/expenseCategoryLayout"
+        style="@style/Widget.Xpnsave.TextInput.ExposedDropdown"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:hint="@string/category">
+        android:layout_marginTop="12dp"
+        android:hint="@string/expense_purpose_label">
 
         <com.google.android.material.textfield.MaterialAutoCompleteTextView
             android:id="@+id/expenseCategoryDropdown"
+            style="@style/Widget.Xpnsave.AutoComplete.Outlined"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:inputType="none" />
+            android:imeOptions="actionNext"
+            android:inputType="textCapSentences"
+            android:maxLines="1" />
     </com.google.android.material.textfield.TextInputLayout>
 
     <com.google.android.material.textfield.TextInputLayout
-        style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox.ExposedDropdownMenu"
+        android:id="@+id/expenseSourceLayout"
+        style="@style/Widget.Xpnsave.TextInput.ExposedDropdown"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="12dp"
         android:hint="@string/paid_via">
 
         <com.google.android.material.textfield.MaterialAutoCompleteTextView
             android:id="@+id/expenseSourceDropdown"
+            style="@style/Widget.Xpnsave.AutoComplete.Outlined"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:inputType="none" />
+            android:inputType="none"
+            android:maxLines="1" />
     </com.google.android.material.textfield.TextInputLayout>
 
-    <include layout="@layout/partial_transaction_date" />
+    <com.google.android.material.textfield.TextInputLayout
+        android:id="@+id/expensePlanLayout"
+        style="@style/Widget.Xpnsave.TextInput.Outlined"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:hint="@string/expense_link_plan"
+        app:helperText="@string/expense_link_plan_hint">
+
+        <com.google.android.material.textfield.TextInputEditText
+            android:id="@+id/expensePlanSummary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:focusable="false"
+            android:inputType="none"
+            android:maxLines="2"
+            android:textColor="@color/text_primary"
+            android:textSize="16sp" />
+    </com.google.android.material.textfield.TextInputLayout>
+
+    <com.google.android.material.textfield.TextInputLayout
+        android:id="@+id/expenseCreditLayout"
+        style="@style/Widget.Xpnsave.TextInput.ExposedDropdown"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:hint="@string/expense_link_credit"
+        app:helperText="@string/expense_link_credit_hint">
+
+        <com.google.android.material.textfield.MaterialAutoCompleteTextView
+            android:id="@+id/expenseCreditDropdown"
+            style="@style/Widget.Xpnsave.AutoComplete.Outlined"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:inputType="none"
+            android:maxLines="1" />
+    </com.google.android.material.textfield.TextInputLayout>
+
+    <include
+        layout="@layout/partial_transaction_date"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp" />
 </LinearLayout>

@@ -7,10 +7,12 @@ import android.widget.ImageButton;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.example.xpnsave.R;
 import com.example.xpnsave.data.TransactionWithDetails;
+import com.example.xpnsave.ui.expenses.ExpenseListHelper;
 
 import java.text.DateFormat;
 import java.util.ArrayList;
@@ -18,7 +20,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-public class MoneyFlowListAdapter extends RecyclerView.Adapter<MoneyFlowListAdapter.Holder> {
+public class MoneyFlowListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
+
+  private static final int VIEW_HEADER = 0;
+  private static final int VIEW_ENTRY = 1;
 
   public interface Listener {
     void onItemClick(TransactionWithDetails row);
@@ -32,7 +37,29 @@ public class MoneyFlowListAdapter extends RecyclerView.Adapter<MoneyFlowListAdap
     TOTAL_MONEY
   }
 
-  private final List<FlowHistoryLine> lines = new ArrayList<>();
+  private static final class AdapterRow {
+    @Nullable final String headerLabel;
+    @Nullable final FlowHistoryLine entry;
+
+    static AdapterRow header(String label) {
+      return new AdapterRow(label, null);
+    }
+
+    static AdapterRow line(FlowHistoryLine line) {
+      return new AdapterRow(null, line);
+    }
+
+    private AdapterRow(@Nullable String headerLabel, @Nullable FlowHistoryLine entry) {
+      this.headerLabel = headerLabel;
+      this.entry = entry;
+    }
+
+    boolean isHeader() {
+      return headerLabel != null;
+    }
+  }
+
+  private final List<AdapterRow> rows = new ArrayList<>();
   private final Map<Long, String> walletNames = new HashMap<>();
   private final DateFormat dateTimeFormat = MoneyFlowLogBinder.dateTimeFormat();
   private Long perspectiveWalletId;
@@ -72,84 +99,186 @@ public class MoneyFlowListAdapter extends RecyclerView.Adapter<MoneyFlowListAdap
   }
 
   public int getLoadedCount() {
-    return lines.size();
+    return getLoadedTransactionCount();
   }
 
-  public double getBalanceBeforeAt(int index) {
-    return lines.get(index).balanceBefore;
+  public int getLoadedTransactionCount() {
+    int count = 0;
+    for (AdapterRow row : rows) {
+      if (!row.isHeader()) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  public double getBalanceBeforeAt(int transactionIndex) {
+    int seen = 0;
+    for (AdapterRow row : rows) {
+      if (row.isHeader()) {
+        continue;
+      }
+      if (seen == transactionIndex && row.entry != null) {
+        return row.entry.balanceBefore;
+      }
+      seen++;
+    }
+    return balanceAnchor;
+  }
+
+  public double getBalanceBeforeLastTransaction() {
+    for (int i = rows.size() - 1; i >= 0; i--) {
+      AdapterRow row = rows.get(i);
+      if (!row.isHeader() && row.entry != null) {
+        return row.entry.balanceBefore;
+      }
+    }
+    return balanceAnchor;
   }
 
   public boolean hasMoreToShow(int totalCount) {
-    return lines.size() < totalCount;
+    return getLoadedTransactionCount() < totalCount;
   }
 
-  public void setFirstPage(List<TransactionWithDetails> rows) {
+  public void setFirstPage(List<TransactionWithDetails> page) {
     balanceByTransactionId = null;
-    setItems(rows);
+    setItems(page);
   }
 
-  public void appendPage(List<TransactionWithDetails> rows, double balanceAfterNewestInPage) {
-    if (rows == null || rows.isEmpty()) {
-      return;
-    }
-    int start = lines.size();
-    if (balanceMode == BalanceMode.WALLET && perspectiveWalletId != null) {
-      lines.addAll(
-          BalanceTimelineHelper.forWallet(rows, perspectiveWalletId, balanceAfterNewestInPage));
-    } else if (balanceMode == BalanceMode.TOTAL_MONEY) {
-      lines.addAll(BalanceTimelineHelper.forTotalMoney(rows, balanceAfterNewestInPage));
-    } else {
-      for (TransactionWithDetails row : rows) {
-        lines.add(new FlowHistoryLine(row, 0, 0));
-      }
-    }
-    notifyItemRangeInserted(start, rows.size());
-  }
-
-  public void setItems(List<TransactionWithDetails> rows) {
-    lines.clear();
-    if (rows == null || rows.isEmpty()) {
+  public void setItems(@Nullable List<TransactionWithDetails> transactions) {
+    rows.clear();
+    if (transactions == null || transactions.isEmpty()) {
       notifyDataSetChanged();
       return;
     }
-    if (balanceByTransactionId != null && balanceMode != BalanceMode.NONE) {
-      for (TransactionWithDetails row : rows) {
-        FlowHistoryLine found = balanceByTransactionId.get(row.transaction.id);
-        lines.add(
-            found != null ? found : new FlowHistoryLine(row, Double.NaN, Double.NaN));
-      }
-    } else if (balanceMode == BalanceMode.WALLET && perspectiveWalletId != null) {
-      lines.addAll(
-          BalanceTimelineHelper.forWallet(rows, perspectiveWalletId, balanceAnchor));
-    } else if (balanceMode == BalanceMode.TOTAL_MONEY) {
-      lines.addAll(BalanceTimelineHelper.forTotalMoney(rows, balanceAnchor));
-    } else {
-      for (TransactionWithDetails row : rows) {
-        lines.add(new FlowHistoryLine(row, 0, 0));
-      }
+    List<FlowHistoryLine> lines = buildLinesForTransactions(transactions, balanceAnchor);
+    for (FlowHistoryLine line : lines) {
+      rows.add(AdapterRow.line(line));
     }
     notifyDataSetChanged();
   }
 
-  @NonNull
-  @Override
-  public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-    View view =
-        LayoutInflater.from(parent.getContext())
-            .inflate(R.layout.item_money_flow_log, parent, false);
-    return new Holder(view);
+  public void setItemsGroupedByDay(@Nullable List<TransactionWithDetails> transactions) {
+    rows.clear();
+    appendTransactionsGroupedByDay(transactions, balanceAnchor);
+    notifyDataSetChanged();
+  }
+
+  public void appendPage(List<TransactionWithDetails> page, double balanceAfterNewestInPage) {
+    if (page == null || page.isEmpty()) {
+      return;
+    }
+    int start = rows.size();
+    List<FlowHistoryLine> lines = buildLinesForTransactions(page, balanceAfterNewestInPage);
+    for (FlowHistoryLine line : lines) {
+      rows.add(AdapterRow.line(line));
+    }
+    notifyItemRangeInserted(start, lines.size());
+  }
+
+  public void appendPageGroupedByDay(
+      List<TransactionWithDetails> page, double balanceAfterNewestInPage) {
+    if (page == null || page.isEmpty()) {
+      return;
+    }
+    int start = rows.size();
+    int added = appendTransactionsGroupedByDay(page, balanceAfterNewestInPage);
+    if (added > 0) {
+      notifyItemRangeInserted(start, added);
+    }
+  }
+
+  /** Returns number of adapter rows inserted (headers + entries). */
+  private int appendTransactionsGroupedByDay(
+      List<TransactionWithDetails> transactions, double newestBalanceAnchor) {
+    if (transactions == null || transactions.isEmpty()) {
+      return 0;
+    }
+    String lastHeader = lastHeaderLabel();
+    List<FlowHistoryLine> lines = buildLinesForTransactions(transactions, newestBalanceAnchor);
+    int added = 0;
+    for (int i = 0; i < transactions.size(); i++) {
+      TransactionWithDetails row = transactions.get(i);
+      String header = ExpenseListHelper.dayHeaderForTimestamp(row.transaction.timestampMillis);
+      if (lastHeader == null || !header.equals(lastHeader)) {
+        rows.add(AdapterRow.header(header));
+        lastHeader = header;
+        added++;
+      }
+      rows.add(AdapterRow.line(lines.get(i)));
+      added++;
+    }
+    return added;
+  }
+
+  @Nullable
+  private String lastHeaderLabel() {
+    for (int i = rows.size() - 1; i >= 0; i--) {
+      if (rows.get(i).isHeader()) {
+        return rows.get(i).headerLabel;
+      }
+    }
+    return null;
+  }
+
+  private List<FlowHistoryLine> buildLinesForTransactions(
+      List<TransactionWithDetails> transactions, double anchorForPage) {
+    if (balanceByTransactionId != null && balanceMode != BalanceMode.NONE) {
+      List<FlowHistoryLine> out = new ArrayList<>();
+      for (TransactionWithDetails row : transactions) {
+        FlowHistoryLine found = balanceByTransactionId.get(row.transaction.id);
+        out.add(
+            found != null ? found : new FlowHistoryLine(row, Double.NaN, Double.NaN));
+      }
+      return out;
+    }
+    if (balanceMode == BalanceMode.WALLET && perspectiveWalletId != null) {
+      return BalanceTimelineHelper.forWallet(transactions, perspectiveWalletId, anchorForPage);
+    }
+    if (balanceMode == BalanceMode.TOTAL_MONEY) {
+      return BalanceTimelineHelper.forTotalMoney(transactions, anchorForPage);
+    }
+    List<FlowHistoryLine> out = new ArrayList<>();
+    for (TransactionWithDetails row : transactions) {
+      out.add(new FlowHistoryLine(row, 0, 0));
+    }
+    return out;
   }
 
   @Override
-  public void onBindViewHolder(@NonNull Holder holder, int position) {
-    FlowHistoryLine entry = lines.get(position);
-    TransactionWithDetails row = entry.row;
+  public int getItemViewType(int position) {
+    return rows.get(position).isHeader() ? VIEW_HEADER : VIEW_ENTRY;
+  }
+
+  @NonNull
+  @Override
+  public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+    LayoutInflater inflater = LayoutInflater.from(parent.getContext());
+    if (viewType == VIEW_HEADER) {
+      return new HeaderHolder(inflater.inflate(R.layout.item_expense_date_header, parent, false));
+    }
+    return new EntryHolder(inflater.inflate(R.layout.item_money_flow_log, parent, false));
+  }
+
+  @Override
+  public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
+    AdapterRow row = rows.get(position);
+    if (holder instanceof HeaderHolder) {
+      ((HeaderHolder) holder).title.setText(row.headerLabel);
+      return;
+    }
+    EntryHolder entryHolder = (EntryHolder) holder;
+    FlowHistoryLine entry = row.entry;
+    if (entry == null) {
+      return;
+    }
+    TransactionWithDetails tx = entry.row;
     MoneyFlowLogBinder.bind(
-        holder.itemView.getContext(),
-        holder.line,
-        holder.amount,
-        holder.when,
-        row,
+        entryHolder.itemView.getContext(),
+        entryHolder.line,
+        entryHolder.amount,
+        entryHolder.when,
+        tx,
         walletNames,
         perspectiveWalletId,
         dateTimeFormat);
@@ -157,8 +286,8 @@ public class MoneyFlowListAdapter extends RecyclerView.Adapter<MoneyFlowListAdap
         && !Double.isNaN(entry.balanceBefore)
         && !Double.isNaN(entry.balanceAfter)) {
       MoneyFlowLogBinder.bindBalanceLine(
-          holder.itemView.getContext(),
-          holder.balance,
+          entryHolder.itemView.getContext(),
+          entryHolder.balance,
           entry.balanceBefore,
           entry.balanceAfter,
           true);
@@ -166,32 +295,41 @@ public class MoneyFlowListAdapter extends RecyclerView.Adapter<MoneyFlowListAdap
         && !Double.isNaN(entry.balanceBefore)
         && !Double.isNaN(entry.balanceAfter)) {
       MoneyFlowLogBinder.bindBalanceLine(
-          holder.itemView.getContext(),
-          holder.balance,
+          entryHolder.itemView.getContext(),
+          entryHolder.balance,
           entry.balanceBefore,
           entry.balanceAfter,
           false);
     } else {
-      MoneyFlowLogBinder.hideBalanceLine(holder.balance);
+      MoneyFlowLogBinder.hideBalanceLine(entryHolder.balance);
     }
-    holder.archive.setVisibility(crudEnabled ? View.VISIBLE : View.GONE);
-    holder.itemView.setClickable(crudEnabled);
-    holder.itemView.setFocusable(crudEnabled);
+    entryHolder.archive.setVisibility(crudEnabled ? View.VISIBLE : View.GONE);
+    entryHolder.itemView.setClickable(crudEnabled);
+    entryHolder.itemView.setFocusable(crudEnabled);
   }
 
   @Override
   public int getItemCount() {
-    return lines.size();
+    return rows.size();
   }
 
-  class Holder extends RecyclerView.ViewHolder {
+  static final class HeaderHolder extends RecyclerView.ViewHolder {
+    final TextView title;
+
+    HeaderHolder(@NonNull View itemView) {
+      super(itemView);
+      title = itemView.findViewById(R.id.dateHeaderTitle);
+    }
+  }
+
+  final class EntryHolder extends RecyclerView.ViewHolder {
     final TextView line;
     final TextView when;
     final TextView amount;
     final TextView balance;
     final ImageButton archive;
 
-    Holder(@NonNull View itemView) {
+    EntryHolder(@NonNull View itemView) {
       super(itemView);
       line = itemView.findViewById(R.id.flowLogLine);
       when = itemView.findViewById(R.id.flowLogWhen);
@@ -204,8 +342,12 @@ public class MoneyFlowListAdapter extends RecyclerView.Adapter<MoneyFlowListAdap
               return;
             }
             int pos = getBindingAdapterPosition();
-            if (pos != RecyclerView.NO_POSITION) {
-              listener.onItemClick(lines.get(pos).row);
+            if (pos == RecyclerView.NO_POSITION) {
+              return;
+            }
+            FlowHistoryLine txLine = rows.get(pos).entry;
+            if (txLine != null) {
+              listener.onItemClick(txLine.row);
             }
           });
       archive.setOnClickListener(
@@ -214,8 +356,12 @@ public class MoneyFlowListAdapter extends RecyclerView.Adapter<MoneyFlowListAdap
               return;
             }
             int pos = getBindingAdapterPosition();
-            if (pos != RecyclerView.NO_POSITION) {
-              listener.onArchive(lines.get(pos).row);
+            if (pos == RecyclerView.NO_POSITION) {
+              return;
+            }
+            FlowHistoryLine txLine = rows.get(pos).entry;
+            if (txLine != null) {
+              listener.onArchive(txLine.row);
             }
           });
     }

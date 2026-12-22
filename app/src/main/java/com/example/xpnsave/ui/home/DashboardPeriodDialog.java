@@ -5,6 +5,7 @@ import android.content.Context;
 import androidx.appcompat.app.AlertDialog;
 
 import com.example.xpnsave.R;
+import com.example.xpnsave.util.DialogUi;
 
 public final class DashboardPeriodDialog {
 
@@ -15,6 +16,11 @@ public final class DashboardPeriodDialog {
   private DashboardPeriodDialog() {}
 
   public static void show(Context context, DashboardPeriod current, Listener listener) {
+    show(context, context.getString(R.string.dashboard_period_title), current, listener);
+  }
+
+  public static void show(
+      Context context, String title, DashboardPeriod current, Listener listener) {
     DashboardPeriod[] options = DashboardPeriod.values();
     String[] labels = new String[options.length];
     int checked = 0;
@@ -24,20 +30,19 @@ public final class DashboardPeriodDialog {
         checked = i;
       }
     }
-    new AlertDialog.Builder(context)
-        .setTitle(R.string.dashboard_period_title)
-        .setSingleChoiceItems(
-            labels,
-            checked,
-            (dialog, which) -> {
-              DashboardPeriod chosen = options[which];
-              DashboardPeriodPrefs.setPeriod(context, chosen);
-              if (listener != null) {
-                listener.onPeriodChosen(chosen);
-              }
-              dialog.dismiss();
-            })
-        .setNegativeButton(android.R.string.cancel, null)
-        .show();
+    DialogUi.show(
+        new AlertDialog.Builder(context)
+            .setTitle(title)
+            .setSingleChoiceItems(
+                labels,
+                checked,
+                (dialog, which) -> {
+                  DashboardPeriod chosen = options[which];
+                  if (listener != null) {
+                    listener.onPeriodChosen(chosen);
+                  }
+                  dialog.dismiss();
+                })
+            .setNegativeButton(android.R.string.cancel, null));
   }
 }

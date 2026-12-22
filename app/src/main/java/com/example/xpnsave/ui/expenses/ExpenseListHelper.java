@@ -12,7 +12,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import com.example.xpnsave.ui.home.DashboardPeriodHelper;
 import com.example.xpnsave.ui.ledger.FlowHistoryLine;
+
+import android.content.Context;
 
 public final class ExpenseListHelper {
 
@@ -20,18 +23,17 @@ public final class ExpenseListHelper {
 
   public static List<TransactionWithDetails> filterAndSort(
       List<TransactionWithDetails> all,
-      ExpensePeriod period,
+      LedgerListPeriod period,
       long categoryId,
       long sourceId,
       String searchQuery,
       ExpenseSort sort) {
 
     List<TransactionWithDetails> result = new ArrayList<>();
-    long periodStart = periodStartMillis(period);
     String query = searchQuery != null ? searchQuery.trim().toLowerCase(Locale.getDefault()) : "";
 
     for (TransactionWithDetails row : all) {
-      if (period != ExpensePeriod.ALL && row.transaction.timestampMillis < periodStart) {
+      if (!isInPeriod(row.transaction.timestampMillis, period)) {
         continue;
       }
       if (categoryId > 0) {
@@ -142,27 +144,63 @@ public final class ExpenseListHelper {
     return dayFormat.format(new Date(millis));
   }
 
-  public static long periodStartMillis(ExpensePeriod period) {
-    Calendar cal = Calendar.getInstance();
-    cal.set(Calendar.HOUR_OF_DAY, 0);
-    cal.set(Calendar.MINUTE, 0);
-    cal.set(Calendar.SECOND, 0);
-    cal.set(Calendar.MILLISECOND, 0);
-    if (period == ExpensePeriod.TODAY) {
-      return cal.getTimeInMillis();
+  public static boolean isInPeriod(long timestampMillis, LedgerListPeriod period) {
+    if (period.isAllTime()) {
+      return true;
     }
-    if (period == ExpensePeriod.MONTH) {
-      cal.set(Calendar.DAY_OF_MONTH, 1);
-      return cal.getTimeInMillis();
-    }
-    return 0;
+    Calendar now = Calendar.getInstance();
+    DashboardPeriodHelper.Range range =
+        DashboardPeriodHelper.rangeFor(period.toDashboardPeriod(), now);
+    return timestampMillis >= range.startInclusive && timestampMillis < range.endExclusive;
   }
 
   public static long startOfTodayMillis() {
-    return periodStartMillis(ExpensePeriod.TODAY);
+    DashboardPeriodHelper.Range range =
+        DashboardPeriodHelper.rangeFor(
+            com.example.xpnsave.ui.home.DashboardPeriod.DAY, Calendar.getInstance());
+    return range.startInclusive;
   }
 
   public static long startOfMonthMillis() {
-    return periodStartMillis(ExpensePeriod.MONTH);
+    DashboardPeriodHelper.Range range =
+        DashboardPeriodHelper.rangeFor(
+            com.example.xpnsave.ui.home.DashboardPeriod.MONTH, Calendar.getInstance());
+    return range.startInclusive;
+  }
+
+  public static String periodLabel(Context context, LedgerListPeriod period) {
+    if (period.isAllTime()) {
+      return context.getString(com.example.xpnsave.R.string.period_all);
+    }
+    return DashboardPeriodHelper.labelFor(
+        context, period.toDashboardPeriod(), Calendar.getInstance());
+  }
+
+  public static double sumAmounts(List<TransactionWithDetails> rows) {
+    double total = 0;
+    if (rows == null) {
+      return 0;
+    }
+    for (TransactionWithDetails row : rows) {
+      if (row != null && row.transaction != null) {
+        total += row.transaction.amount;
+      }
+    }
+    return total;
+  }
+
+  public static double sumExpensesForPeriod(
+      List<TransactionWithDetails> expenses, LedgerListPeriod period) {
+    double total = 0;
+    for (TransactionWithDetails row : expenses) {
+      if (row == null || row.transaction == null) {
+        continue;
+      }
+      if (!isInPeriod(row.transaction.timestampMillis, period)) {
+        continue;
+      }
+      total += row.transaction.amount;
+    }
+    return total;
   }
 }

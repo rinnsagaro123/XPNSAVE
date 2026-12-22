@@ -9,7 +9,6 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
-import androidx.fragment.app.DialogFragment;
 import androidx.fragment.app.FragmentManager;
 
 import com.example.xpnsave.MainActivity;
@@ -19,6 +18,7 @@ import com.example.xpnsave.data.ExpenseRepository;
 import com.example.xpnsave.data.PaymentSource;
 import com.example.xpnsave.data.TransactionWithDetails;
 import com.example.xpnsave.util.DropdownUi;
+import com.example.xpnsave.util.DialogUi;
 import com.example.xpnsave.util.KeyboardUtil;
 import com.example.xpnsave.util.TransactionTimestampPicker;
 import com.google.android.material.button.MaterialButton;
@@ -28,7 +28,7 @@ import com.google.android.material.textfield.TextInputEditText;
 import java.util.ArrayList;
 import java.util.List;
 
-public class EditReceiveDialogFragment extends DialogFragment {
+public class EditReceiveDialogFragment extends AppDialogFragment {
 
   private static final String ARG_TRANSACTION_ID = "transaction_id";
 
@@ -131,21 +131,22 @@ public class EditReceiveDialogFragment extends DialogFragment {
         .setNeutralButton(
             R.string.archive_action,
             (dialog, which) ->
-                new AlertDialog.Builder(requireContext())
-                    .setTitle(R.string.archive_receive_title)
-                    .setMessage(R.string.archive_receive_message)
-                    .setPositiveButton(
-                        R.string.archive_action,
-                        (d, w) -> {
-                          repository.archiveTransaction(incomeRow);
-                          if (requireActivity() instanceof MainActivity) {
-                            MainActivity activity = (MainActivity) requireActivity();
-                            activity.refreshCurrentTab();
-                            activity.refreshHomeIfNeeded();
-                          }
-                        })
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .show())
+                DialogUi.show(
+                    new AlertDialog.Builder(requireContext())
+                        .setTitle(R.string.archive_receive_title)
+                        .setMessage(R.string.archive_receive_message)
+                        .setPositiveButton(
+                            R.string.archive_action,
+                            (d, w) -> {
+                              repository.archiveTransaction(incomeRow);
+                              dismiss();
+                              if (requireActivity() instanceof MainActivity) {
+                                MainActivity activity = (MainActivity) requireActivity();
+                                activity.refreshCurrentTab();
+                                activity.refreshHomeIfNeeded();
+                              }
+                            })
+                        .setNegativeButton(android.R.string.cancel, null)))
         .setNegativeButton(android.R.string.cancel, null)
         .create();
   }

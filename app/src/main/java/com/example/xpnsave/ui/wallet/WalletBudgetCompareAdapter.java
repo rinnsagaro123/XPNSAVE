@@ -1,5 +1,6 @@
 package com.example.xpnsave.ui.wallet;
 
+import android.text.TextUtils;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -59,6 +60,16 @@ public class WalletBudgetCompareAdapter
     WalletBudgetWithProgress row = items.get(position);
     String name = row.category != null ? row.category.name : "—";
     holder.name.setText(name);
+    String budgetNote =
+        row.budget != null && row.budget.description != null ? row.budget.description.trim() : "";
+    if (!TextUtils.isEmpty(budgetNote)) {
+      holder.description.setVisibility(View.VISIBLE);
+      holder.description.setText(budgetNote);
+      holder.tapHint.setVisibility(View.GONE);
+    } else {
+      holder.description.setVisibility(View.GONE);
+      holder.tapHint.setVisibility(View.VISIBLE);
+    }
     double plan = row.budget != null ? row.budget.monthlyLimit : 0;
     holder.plan.setText(MoneyFormat.format(plan));
     double actual = row.spentInPeriod;
@@ -95,6 +106,8 @@ public class WalletBudgetCompareAdapter
 
   class Holder extends RecyclerView.ViewHolder {
     final TextView name;
+    final TextView description;
+    final TextView tapHint;
     final TextView plan;
     final TextView actual;
     final TextView remaining;
@@ -103,6 +116,8 @@ public class WalletBudgetCompareAdapter
       super(itemView);
       MaterialCardView card = itemView.findViewById(R.id.walletBudgetRowCard);
       name = itemView.findViewById(R.id.walletBudgetItemName);
+      description = itemView.findViewById(R.id.walletBudgetItemDescription);
+      tapHint = itemView.findViewById(R.id.walletBudgetItemTapHint);
       card.setOnClickListener(
           v -> {
             if (listener == null) {

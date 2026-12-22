@@ -28,6 +28,21 @@ public interface ExpenseDao {
   @Query("SELECT COUNT(*) FROM transactions WHERE " + ACTIVE)
   int countActive();
 
+  @Query(
+      "SELECT COUNT(*) FROM transactions WHERE "
+          + ACTIVE
+          + " AND timestampMillis >= :startMillis AND timestampMillis < :endMillis")
+  int countActiveBetween(long startMillis, long endMillis);
+
+  @Transaction
+  @Query(
+      "SELECT * FROM transactions WHERE "
+          + ACTIVE
+          + " AND timestampMillis >= :startMillis AND timestampMillis < :endMillis "
+          + "ORDER BY timestampMillis DESC LIMIT :limit OFFSET :offset")
+  List<TransactionWithDetails> getRecentWithDetailsBetween(
+      int limit, int offset, long startMillis, long endMillis);
+
   @Query("SELECT * FROM transactions ORDER BY id ASC")
   List<ExpenseTransaction> getAllForBackup();
 
@@ -91,6 +106,24 @@ public interface ExpenseDao {
           + " AND (sourceId = :sourceId OR transferToSourceId = :sourceId)")
   int countForWallet(long sourceId);
 
+  @Query(
+      "SELECT COUNT(*) FROM transactions WHERE "
+          + ACTIVE
+          + " AND (sourceId = :sourceId OR transferToSourceId = :sourceId)"
+          + " AND timestampMillis >= :startMillis AND timestampMillis < :endMillis")
+  int countForWalletInRange(
+      long sourceId, long startMillis, long endMillis);
+
+  @Transaction
+  @Query(
+      "SELECT * FROM transactions WHERE "
+          + ACTIVE
+          + " AND (sourceId = :sourceId OR transferToSourceId = :sourceId)"
+          + " AND timestampMillis >= :startMillis AND timestampMillis < :endMillis "
+          + "ORDER BY timestampMillis DESC LIMIT :limit OFFSET :offset")
+  List<TransactionWithDetails> getForWalletWithDetailsPagedInRange(
+      long sourceId, int limit, int offset, long startMillis, long endMillis);
+
   @Transaction
   @Query("SELECT * FROM transactions WHERE id = :id LIMIT 1")
   TransactionWithDetails getByIdWithDetails(long id);
@@ -153,6 +186,20 @@ public interface ExpenseDao {
   double sumByCategorySince(long categoryId, long startMillis);
 
   @Query(
+      "SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE categoryId = :categoryId AND transactionType = 'EXPENSE' AND "
+          + ACTIVE
+          + " AND timestampMillis >= :startMillis AND timestampMillis < :endMillis")
+  double sumByCategoryBetween(long categoryId, long startMillis, long endMillis);
+
+  @Transaction
+  @Query(
+      "SELECT * FROM transactions WHERE transactionType = 'EXPENSE' AND "
+          + ACTIVE
+          + " AND categoryId = :categoryId AND timestampMillis >= :startMillis AND timestampMillis < :endMillis ORDER BY timestampMillis DESC")
+  List<TransactionWithDetails> getExpensesForCategoryInRange(
+      long categoryId, long startMillis, long endMillis);
+
+  @Query(
       "SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE transactionType = 'EXPENSE' AND "
           + ACTIVE
           + " AND timestampMillis >= :startMillis AND timestampMillis < :endMillis")
@@ -176,4 +223,14 @@ public interface ExpenseDao {
           + " AND sourceId = :sourceId AND categoryId = :categoryId AND timestampMillis >= :startMillis AND timestampMillis < :endMillis")
   double sumExpensesBySourceCategoryBetween(
       long sourceId, long categoryId, long startMillis, long endMillis);
+
+  @Query(
+      "SELECT categoryId, COALESCE(SUM(amount), 0) AS total FROM transactions "
+          + "WHERE transactionType = 'EXPENSE' AND "
+          + ACTIVE
+          + " AND categoryId IS NOT NULL "
+          + "AND timestampMillis >= :startMillis AND timestampMillis < :endMillis "
+          + "GROUP BY categoryId")
+  java.util.List<CategoryAmountSum> sumExpensesGroupedByCategoryBetween(
+      long startMillis, long endMillis);
 }

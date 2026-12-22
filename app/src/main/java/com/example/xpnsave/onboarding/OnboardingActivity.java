@@ -22,8 +22,7 @@ import com.example.xpnsave.data.BudgetWithProgress;
 import com.example.xpnsave.data.Category;
 import com.example.xpnsave.data.ExpenseRepository;
 import com.example.xpnsave.data.PaymentSource;
-import com.example.xpnsave.data.RecurringExpense;
-import com.example.xpnsave.ui.ExpenseDialogs;
+import com.example.xpnsave.util.DialogUi;
 import com.example.xpnsave.util.MoneyFormat;
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.textfield.MaterialAutoCompleteTextView;
@@ -37,11 +36,9 @@ public class OnboardingActivity extends AppCompatActivity {
   private OnboardingRowAdapter walletAdapter;
   private OnboardingRowAdapter categoryAdapter;
   private OnboardingRowAdapter budgetAdapter;
-  private OnboardingRowAdapter recurringAdapter;
   private TextView walletsEmpty;
   private TextView categoriesEmpty;
   private TextView budgetsEmpty;
-  private TextView recurringEmpty;
 
   @Override
   protected void onCreate(@Nullable Bundle savedInstanceState) {
@@ -59,12 +56,10 @@ public class OnboardingActivity extends AppCompatActivity {
     walletsEmpty = findViewById(R.id.onboardingWalletsEmpty);
     categoriesEmpty = findViewById(R.id.onboardingCategoriesEmpty);
     budgetsEmpty = findViewById(R.id.onboardingBudgetsEmpty);
-    recurringEmpty = findViewById(R.id.onboardingRecurringEmpty);
 
     walletAdapter = new OnboardingRowAdapter();
     categoryAdapter = new OnboardingRowAdapter();
     budgetAdapter = new OnboardingRowAdapter();
-    recurringAdapter = new OnboardingRowAdapter();
 
     RecyclerView walletList = findViewById(R.id.onboardingWalletList);
     walletList.setLayoutManager(new LinearLayoutManager(this));
@@ -78,15 +73,9 @@ public class OnboardingActivity extends AppCompatActivity {
     budgetList.setLayoutManager(new LinearLayoutManager(this));
     budgetList.setAdapter(budgetAdapter);
 
-    RecyclerView recurringList = findViewById(R.id.onboardingRecurringList);
-    recurringList.setLayoutManager(new LinearLayoutManager(this));
-    recurringList.setAdapter(recurringAdapter);
-
     findViewById(R.id.onboardingAddWallet).setOnClickListener(v -> showAddWalletDialog());
     findViewById(R.id.onboardingAddCategory).setOnClickListener(v -> showAddCategoryDialog());
     findViewById(R.id.onboardingAddBudget).setOnClickListener(v -> showAddBudgetDialog());
-    findViewById(R.id.onboardingAddRecurring)
-        .setOnClickListener(v -> showAddRecurringDialog());
 
     findViewById(R.id.onboardingContinue).setOnClickListener(v -> saveAndFinish());
     findViewById(R.id.onboardingSkip).setOnClickListener(v -> skipAndFinish());
@@ -156,39 +145,6 @@ public class OnboardingActivity extends AppCompatActivity {
     }
     budgetAdapter.setItems(budgets);
     budgetsEmpty.setVisibility(budgets.isEmpty() ? android.view.View.VISIBLE : android.view.View.GONE);
-
-    List<OnboardingRowAdapter.Row> recurringRows = new ArrayList<>();
-    for (RecurringExpense recurring : repository.getRecurringExpenses()) {
-      RecurringExpense snapshot = recurring;
-      String schedule;
-      if (RecurringExpense.INTERVAL_WEEKLY.equals(recurring.intervalType)) {
-        schedule = getString(R.string.recurrence_weekly);
-      } else {
-        schedule = getString(R.string.recurrence_monthly) + " (" + recurring.dayOfMonth + ")";
-      }
-      recurringRows.add(
-          new OnboardingRowAdapter.Row(
-              recurring.description,
-              getString(
-                  R.string.onboarding_recurring_row,
-                  MoneyFormat.format(recurring.amount),
-                  schedule),
-              () -> {
-                repository.deleteRecurring(snapshot);
-                refreshLists();
-              }));
-    }
-    recurringAdapter.setItems(recurringRows);
-    recurringEmpty.setVisibility(
-        recurringRows.isEmpty() ? android.view.View.VISIBLE : android.view.View.GONE);
-  }
-
-  private void showAddRecurringDialog() {
-    if (repository.getCategories().isEmpty() || repository.getPaymentSources().isEmpty()) {
-      Toast.makeText(this, R.string.onboarding_setup_recurring, Toast.LENGTH_SHORT).show();
-      return;
-    }
-    ExpenseDialogs.showRecurringDialog(this, repository, null, this::refreshLists);
   }
 
   private void showAddWalletDialog() {
@@ -197,35 +153,36 @@ public class OnboardingActivity extends AppCompatActivity {
     TextInputEditText balanceField = view.findViewById(R.id.sourceBalanceInput);
     balanceField.setText("0");
 
-    new AlertDialog.Builder(this)
-        .setTitle(R.string.add_money_account)
-        .setView(view)
-        .setPositiveButton(
-            R.string.add,
-            (d, w) -> {
-              String name =
-                  nameField.getText() != null ? nameField.getText().toString().trim() : "";
-              if (TextUtils.isEmpty(name)) {
-                return;
-              }
-              double balance = 0;
-              try {
-                balance =
-                    Double.parseDouble(
-                        balanceField.getText() != null
-                            ? balanceField.getText().toString().trim()
-                            : "0");
-              } catch (NumberFormatException ignored) {
-              }
-              repository.addPaymentSource(name, balance);
-              refreshLists();
-            })
-        .setNegativeButton(android.R.string.cancel, null)
-        .show();
+    DialogUi.show(
+        new AlertDialog.Builder(this)
+            .setTitle(R.string.add_money_account)
+            .setView(view)
+            .setPositiveButton(
+                R.string.add,
+                (d, w) -> {
+                  String name =
+                      nameField.getText() != null ? nameField.getText().toString().trim() : "";
+                  if (TextUtils.isEmpty(name)) {
+                    return;
+                  }
+                  double balance = 0;
+                  try {
+                    balance =
+                        Double.parseDouble(
+                            balanceField.getText() != null
+                                ? balanceField.getText().toString().trim()
+                                : "0");
+                  } catch (NumberFormatException ignored) {
+                  }
+                  repository.addPaymentSource(name, balance);
+                  refreshLists();
+                })
+            .setNegativeButton(android.R.string.cancel, null));
   }
 
   private void showAddCategoryDialog() {
-    ExpenseDialogs.showCategoryDialog(this, repository, null, this::refreshLists);
+    com.example.xpnsave.ui.ExpenseDialogs.showCategoryDialog(
+        this, repository, null, this::refreshLists);
   }
 
   private void showAddBudgetDialog() {
@@ -246,39 +203,38 @@ public class OnboardingActivity extends AppCompatActivity {
     }
     categoryDropdown.setAdapter(
         new android.widget.ArrayAdapter<>(this, android.R.layout.simple_list_item_1, names));
-    com.example.xpnsave.util.DropdownUi.limitDropDownHeight(categoryDropdown);
     categoryDropdown.setText(names.get(0), false);
 
-    new AlertDialog.Builder(this)
-        .setTitle(R.string.set_budget)
-        .setView(view)
-        .setPositiveButton(
-            R.string.add,
-            (d, w) -> {
-              String categoryName = categoryDropdown.getText().toString().trim();
-              String limitStr =
-                  limitField.getText() != null ? limitField.getText().toString().trim() : "";
-              long categoryId = -1;
-              for (Category c : categories) {
-                if (c.name.equals(categoryName)) {
-                  categoryId = c.id;
-                  break;
-                }
-              }
-              if (categoryId < 0 || TextUtils.isEmpty(limitStr)) {
-                return;
-              }
-              try {
-                double limit = Double.parseDouble(limitStr);
-                if (limit > 0) {
-                  repository.setCategoryBudget(categoryId, limit);
-                  refreshLists();
-                }
-              } catch (NumberFormatException ignored) {
-              }
-            })
-        .setNegativeButton(android.R.string.cancel, null)
-        .show();
+    DialogUi.show(
+        new AlertDialog.Builder(this)
+            .setTitle(R.string.set_budget)
+            .setView(view)
+            .setPositiveButton(
+                R.string.add,
+                (d, w) -> {
+                  String categoryName = categoryDropdown.getText().toString().trim();
+                  String limitStr =
+                      limitField.getText() != null ? limitField.getText().toString().trim() : "";
+                  long categoryId = -1;
+                  for (Category c : categories) {
+                    if (c.name.equals(categoryName)) {
+                      categoryId = c.id;
+                      break;
+                    }
+                  }
+                  if (categoryId < 0 || TextUtils.isEmpty(limitStr)) {
+                    return;
+                  }
+                  try {
+                    double limit = Double.parseDouble(limitStr);
+                    if (limit > 0) {
+                      repository.setCategoryBudget(categoryId, limit);
+                      refreshLists();
+                    }
+                  } catch (NumberFormatException ignored) {
+                  }
+                })
+            .setNegativeButton(android.R.string.cancel, null));
   }
 
   private boolean onToolbarItem(MenuItem item) {

@@ -1,6 +1,6 @@
 package com.example.xpnsave.data;
 
-
+import androidx.annotation.Nullable;
 
 import com.example.xpnsave.util.PayScheduleHelper;
 
@@ -72,6 +72,36 @@ public class ExpenseRepository {
 
     return database.categoryDao().insert(new Category(name, colorHex));
 
+  }
+
+  /** Match existing category by name (ignore case) or create a new one. */
+  public long resolveOrCreateCategoryId(String name) {
+    if (name == null) {
+      return -1;
+    }
+    String trimmed = name.trim();
+    if (trimmed.isEmpty()) {
+      return -1;
+    }
+    for (Category category : database.categoryDao().getAll()) {
+      if (category.name.equalsIgnoreCase(trimmed)) {
+        return category.id;
+      }
+    }
+    return addCategory(trimmed, Category.DEFAULT_COLOR_HEX);
+  }
+
+  public boolean isCategoryNameTaken(String name, long excludeCategoryId) {
+    if (name == null) {
+      return false;
+    }
+    String trimmed = name.trim();
+    for (Category category : database.categoryDao().getAll()) {
+      if (category.id != excludeCategoryId && category.name.equalsIgnoreCase(trimmed)) {
+        return true;
+      }
+    }
+    return false;
   }
 
 
@@ -278,8 +308,33 @@ public class ExpenseRepository {
 
   public List<TransactionWithDetails> getExpensesForCategoryWalletInRange(
       long categoryId, long sourceId, long startMillis, long endMillis) {
-    return database.expenseDao().getExpensesForCategoryWalletInRange(
-        categoryId, sourceId, startMillis, endMillis);
+    List<TransactionWithDetails> rows =
+        database
+            .expenseDao()
+            .getExpensesForCategoryWalletInRange(categoryId, sourceId, startMillis, endMillis);
+    return filterExpensesInRange(rows, startMillis, endMillis);
+  }
+
+  public List<TransactionWithDetails> getExpensesForCategoryInRange(
+      long categoryId, long startMillis, long endMillis) {
+    List<TransactionWithDetails> rows =
+        database.expenseDao().getExpensesForCategoryInRange(categoryId, startMillis, endMillis);
+    return filterExpensesInRange(rows, startMillis, endMillis);
+  }
+
+  private static List<TransactionWithDetails> filterExpensesInRange(
+      List<TransactionWithDetails> rows, long startInclusive, long endExclusive) {
+    List<TransactionWithDetails> filtered = new ArrayList<>();
+    for (TransactionWithDetails row : rows) {
+      if (row == null || row.transaction == null) {
+        continue;
+      }
+      long when = row.transaction.timestampMillis;
+      if (when >= startInclusive && when < endExclusive) {
+        filtered.add(row);
+      }
+    }
+    return filtered;
   }
 
   /** Newest-first, all active types (expense, income, transfer). */
@@ -287,8 +342,19 @@ public class ExpenseRepository {
     return database.expenseDao().getRecentWithDetails(limit, offset);
   }
 
+  public List<TransactionWithDetails> getFlowLogInRange(
+      int limit, int offset, long startMillis, long endMillis) {
+    return database
+        .expenseDao()
+        .getRecentWithDetailsBetween(limit, offset, startMillis, endMillis);
+  }
+
   public int countActiveTransactions() {
     return database.expenseDao().countActive();
+  }
+
+  public int countActiveTransactionsInRange(long startMillis, long endMillis) {
+    return database.expenseDao().countActiveBetween(startMillis, endMillis);
   }
 
   public List<TransactionWithDetails> getWalletHistory(long sourceId) {
@@ -301,6 +367,17 @@ public class ExpenseRepository {
 
   public int countWalletHistory(long sourceId) {
     return database.expenseDao().countForWallet(sourceId);
+  }
+
+  public List<TransactionWithDetails> getWalletHistoryInRange(
+      long sourceId, int limit, int offset, long startMillis, long endMillis) {
+    return database
+        .expenseDao()
+        .getForWalletWithDetailsPagedInRange(sourceId, limit, offset, startMillis, endMillis);
+  }
+
+  public int countWalletHistoryInRange(long sourceId, long startMillis, long endMillis) {
+    return database.expenseDao().countForWalletInRange(sourceId, startMillis, endMillis);
   }
 
   /** Ensures an opening-balance income row exists when {@link PaymentSource#openingBalance} is set. */
@@ -357,39 +434,91 @@ public class ExpenseRepository {
 
       String description, double amount, long categoryId, long sourceId, long timestampMillis) {
 
-    PaymentSource source = database.paymentSourceDao().getById(sourceId);
+    addExpense(description, amount, categoryId, sourceId, timestampMillis, null, null);
 
-    if (source == null || amount <= 0) {
+  }
 
+  public void addExpense(
+      String description,
+      double amount,
+      long categoryId,
+      long sourceId,
+      long timestampMillis,
+      @Nullable Long creditEntryId) {
+    addExpense(
+        description, amount, categoryId, sourceId, timestampMillis, creditEntryId, null);
+  }
+
+  public void addExpense(
+      String description,
+      double amount,
+      long categoryId,
+      long sourceId,
+      long timestampMillis,
+      @Nullable Long creditEntryId,
+      @Nullable Long spendPlanItemId) {
+
+    if (amount <= 0) {
       return;
-
     }
+    database.runInTransaction(
+        () -> {
+          PaymentSource source = database.paymentSourceDao().getById(sourceId);
+          if (source == null) {
+            return;
+          }
+          source.balance -= amount;
+          database.paymentSourceDao().update(source);
 
-    source.balance -= amount;
+          ExpenseTransaction tx =
+              new ExpenseTransaction(description, amount, categoryId, sourceId, timestampMillis);
+          if (creditEntryId != null && creditEntryId > 0) {
+            tx.creditEntryId = creditEntryId;
+          }
+          if (spendPlanItemId != null && spendPlanItemId > 0) {
+            tx.spendPlanItemId = spendPlanItemId;
+          }
+          database.expenseDao().insert(tx);
 
-    database.paymentSourceDao().update(source);
+          if (tx.creditEntryId != null) {
+            CreditPaymentHelper.applyPayment(database.creditDao(), tx.creditEntryId, amount);
+          }
+          if (tx.spendPlanItemId != null) {
+            SpendPlanPaymentHelper.applyPayment(
+                database.spendPlanDao(), tx.spendPlanItemId, amount);
+          }
+        });
+  }
 
-    database
-
-        .expenseDao()
-
-        .insert(
-
-            new ExpenseTransaction(description, amount, categoryId, sourceId, timestampMillis));
-
+  @Nullable
+  public SpendPlanItem getSpendPlanItem(long itemId) {
+    return database.spendPlanDao().getById(itemId);
   }
 
 
 
   /** Moves a transaction to Archive (balances are reversed like a delete). */
   public void archiveTransaction(TransactionWithDetails row) {
-    if (row == null || row.transaction.isArchived()) {
+    if (row == null || row.transaction == null) {
       return;
     }
+    long id = row.transaction.id;
     database.runInTransaction(
         () -> {
-          ExpenseTransaction tx = row.transaction;
+          TransactionWithDetails fresh = database.expenseDao().getByIdWithDetails(id);
+          if (fresh == null || fresh.transaction.isArchived()) {
+            return;
+          }
+          ExpenseTransaction tx = fresh.transaction;
           reverseActiveTransactionBalances(tx);
+          if (tx.isExpense() && tx.creditEntryId != null) {
+            CreditPaymentHelper.reversePayment(
+                database.creditDao(), tx.creditEntryId, tx.amount);
+          }
+          if (tx.isExpense() && tx.spendPlanItemId != null) {
+            SpendPlanPaymentHelper.reversePayment(
+                database.spendPlanDao(), tx.spendPlanItemId, tx.amount);
+          }
           tx.archivedAtMillis = System.currentTimeMillis();
           database.expenseDao().update(tx);
         });
@@ -412,13 +541,25 @@ public class ExpenseRepository {
   }
 
   public void restoreArchivedTransaction(TransactionWithDetails row) {
-    if (row == null || !row.transaction.isArchived()) {
+    if (row == null || row.transaction == null) {
       return;
     }
+    long id = row.transaction.id;
     database.runInTransaction(
         () -> {
-          ExpenseTransaction tx = row.transaction;
+          TransactionWithDetails fresh = database.expenseDao().getByIdWithDetails(id);
+          if (fresh == null || !fresh.transaction.isArchived()) {
+            return;
+          }
+          ExpenseTransaction tx = fresh.transaction;
           applyActiveTransactionBalances(tx);
+          if (tx.isExpense() && tx.creditEntryId != null) {
+            CreditPaymentHelper.applyPayment(database.creditDao(), tx.creditEntryId, tx.amount);
+          }
+          if (tx.isExpense() && tx.spendPlanItemId != null) {
+            SpendPlanPaymentHelper.applyPayment(
+                database.spendPlanDao(), tx.spendPlanItemId, tx.amount);
+          }
           tx.archivedAtMillis = 0;
           database.expenseDao().update(tx);
         });
@@ -455,12 +596,48 @@ public class ExpenseRepository {
       long timestampMillis) {
 
     updateExpenseTransaction(
-
-        transactionId, description, amount, categoryId, sourceId, timestampMillis);
+        transactionId, description, amount, categoryId, sourceId, timestampMillis, null, null);
 
   }
 
+  public void updateExpense(
+      long transactionId,
+      String description,
+      double amount,
+      long categoryId,
+      long sourceId,
+      long timestampMillis,
+      @Nullable Long creditEntryId) {
+    updateExpenseTransaction(
+        transactionId,
+        description,
+        amount,
+        categoryId,
+        sourceId,
+        timestampMillis,
+        creditEntryId,
+        null);
+  }
 
+  public void updateExpense(
+      long transactionId,
+      String description,
+      double amount,
+      long categoryId,
+      long sourceId,
+      long timestampMillis,
+      @Nullable Long creditEntryId,
+      @Nullable Long spendPlanItemId) {
+    updateExpenseTransaction(
+        transactionId,
+        description,
+        amount,
+        categoryId,
+        sourceId,
+        timestampMillis,
+        creditEntryId,
+        spendPlanItemId);
+  }
 
   public void updateExpenseTransaction(
 
@@ -476,79 +653,115 @@ public class ExpenseRepository {
 
       long timestampMillis) {
 
-    TransactionWithDetails row = getTransactionById(transactionId);
+    updateExpenseTransaction(
+        transactionId, description, amount, categoryId, sourceId, timestampMillis, null, null);
 
-    if (row == null || amount <= 0) {
+  }
 
-      return;
+  public void updateExpenseTransaction(
+      long transactionId,
+      String description,
+      double amount,
+      long categoryId,
+      long sourceId,
+      long timestampMillis,
+      @Nullable Long creditEntryId) {
+    updateExpenseTransaction(
+        transactionId,
+        description,
+        amount,
+        categoryId,
+        sourceId,
+        timestampMillis,
+        creditEntryId,
+        null);
+  }
 
-    }
+  public void updateExpenseTransaction(
+      long transactionId,
+      String description,
+      double amount,
+      long categoryId,
+      long sourceId,
+      long timestampMillis,
+      @Nullable Long creditEntryId,
+      @Nullable Long spendPlanItemId) {
 
-    ExpenseTransaction tx = row.transaction;
-    if (tx.isTransfer() || tx.isArchived()) {
-      return;
-    }
+    database.runInTransaction(
+        () -> {
+          TransactionWithDetails row = getTransactionById(transactionId);
+          if (row == null || amount <= 0) {
+            return;
+          }
 
-    PaymentSource oldSource = database.paymentSourceDao().getById(tx.sourceId);
+          ExpenseTransaction tx = row.transaction;
+          if (tx.isTransfer() || tx.isArchived()) {
+            return;
+          }
 
-    if (oldSource == null) {
+          PaymentSource oldSource = database.paymentSourceDao().getById(tx.sourceId);
+          if (oldSource == null) {
+            return;
+          }
 
-      return;
+          Long oldCreditId = tx.isExpense() ? tx.creditEntryId : null;
+          Long oldPlanId = tx.isExpense() ? tx.spendPlanItemId : null;
+          double oldAmount = tx.amount;
 
-    }
+          reverseBalanceEffect(oldSource, tx);
+          database.paymentSourceDao().update(oldSource);
 
+          if (tx.sourceId != sourceId) {
+            PaymentSource newSource = database.paymentSourceDao().getById(sourceId);
+            if (newSource == null) {
+              applyBalanceEffect(oldSource, tx.amount, tx.isIncome());
+              database.paymentSourceDao().update(oldSource);
+              return;
+            }
+            applyBalanceEffect(newSource, amount, tx.isIncome());
+            database.paymentSourceDao().update(newSource);
+          } else {
+            applyBalanceEffect(oldSource, amount, tx.isIncome());
+            database.paymentSourceDao().update(oldSource);
+          }
 
+          if (tx.isExpense() && oldCreditId != null) {
+            CreditPaymentHelper.reversePayment(database.creditDao(), oldCreditId, oldAmount);
+          }
+          if (tx.isExpense() && oldPlanId != null) {
+            SpendPlanPaymentHelper.reversePayment(
+                database.spendPlanDao(), oldPlanId, oldAmount);
+          }
 
-  reverseBalanceEffect(oldSource, tx);
+          tx.description = description;
+          tx.amount = amount;
+          tx.sourceId = sourceId;
+          tx.timestampMillis = timestampMillis;
 
-  database.paymentSourceDao().update(oldSource);
+          if (tx.isExpense()) {
+            tx.categoryId = categoryId;
+            if (creditEntryId != null && creditEntryId > 0) {
+              tx.creditEntryId = creditEntryId;
+            } else {
+              tx.creditEntryId = null;
+            }
+            if (spendPlanItemId != null && spendPlanItemId > 0) {
+              tx.spendPlanItemId = spendPlanItemId;
+            } else {
+              tx.spendPlanItemId = null;
+            }
+          }
 
+          database.expenseDao().update(tx);
 
-
-    if (tx.sourceId != sourceId) {
-
-      PaymentSource newSource = database.paymentSourceDao().getById(sourceId);
-
-      if (newSource == null) {
-
-        applyBalanceEffect(oldSource, tx.amount, tx.isIncome());
-
-        database.paymentSourceDao().update(oldSource);
-
-        return;
-
-      }
-
-      applyBalanceEffect(newSource, amount, tx.isIncome());
-
-      database.paymentSourceDao().update(newSource);
-
-    } else {
-
-      applyBalanceEffect(oldSource, amount, tx.isIncome());
-
-      database.paymentSourceDao().update(oldSource);
-
-    }
-
-
-
-    tx.description = description;
-
-    tx.amount = amount;
-
-    tx.sourceId = sourceId;
-
-    tx.timestampMillis = timestampMillis;
-
-    if (tx.isExpense()) {
-
-      tx.categoryId = categoryId;
-
-    }
-
-    database.expenseDao().update(tx);
-
+          if (tx.isExpense() && tx.creditEntryId != null) {
+            CreditPaymentHelper.applyPayment(database.creditDao(), tx.creditEntryId, amount);
+          }
+          if (tx.isExpense() && tx.spendPlanItemId != null) {
+            SpendPlanPaymentHelper.applyPayment(
+                database.spendPlanDao(), tx.spendPlanItemId, amount);
+          }
+        });
   }
 
 
@@ -769,42 +982,106 @@ public class ExpenseRepository {
 
 
   public List<BudgetWithProgress> getBudgetsWithProgress() {
-
     long monthStart = startOfCurrentMonthMillis();
-
-    List<BudgetWithProgress> result = new ArrayList<>();
-
-    for (CategoryBudget budget : database.budgetDao().getAll()) {
-
-      BudgetWithProgress row = new BudgetWithProgress();
-
-      row.budget = budget;
-
-      for (Category category : database.categoryDao().getAll()) {
-
-        if (category.id == budget.categoryId) {
-
-          row.category = category;
-
-          break;
-
-        }
-
-      }
-
-      row.spentThisMonth =
-
-          database.expenseDao().sumByCategorySince(budget.categoryId, monthStart);
-
-      result.add(row);
-
-    }
-
-    return result;
-
+    Calendar end = Calendar.getInstance();
+    end.setTimeInMillis(monthStart);
+    end.add(Calendar.MONTH, 1);
+    return getBudgetsWithProgress(monthStart, end.getTimeInMillis());
   }
 
+  public CategoryBudget getCategoryBudget(long categoryId) {
+    return database.budgetDao().getByCategory(categoryId);
+  }
 
+  public double sumExpensesForCategoryBetween(
+      long categoryId, long periodStartInclusive, long periodEndExclusive) {
+    return database
+        .expenseDao()
+        .sumByCategoryBetween(categoryId, periodStartInclusive, periodEndExclusive);
+  }
+
+  public double sumExpensesForSourceCategoryBetween(
+      long sourceId,
+      long categoryId,
+      long periodStartInclusive,
+      long periodEndExclusive) {
+    return database
+        .expenseDao()
+        .sumExpensesBySourceCategoryBetween(
+            sourceId, categoryId, periodStartInclusive, periodEndExclusive);
+  }
+
+  public List<BudgetWithProgress> getBudgetsWithProgress(
+      long periodStartInclusive, long periodEndExclusive) {
+    List<BudgetWithProgress> result = new ArrayList<>();
+    for (CategoryBudget budget : database.budgetDao().getAll()) {
+      BudgetWithProgress row = new BudgetWithProgress();
+      row.budget = budget;
+      for (Category category : database.categoryDao().getAll()) {
+        if (category.id == budget.categoryId) {
+          row.category = category;
+          break;
+        }
+      }
+      row.spentThisMonth =
+          database
+              .expenseDao()
+              .sumByCategoryBetween(budget.categoryId, periodStartInclusive, periodEndExclusive);
+      result.add(row);
+    }
+    return result;
+  }
+
+  public List<CategoryMoneySummary> getCategoryMoneySummaries(
+      long periodStartInclusive, long periodEndExclusive) {
+    Map<Long, Category> categoriesById = new HashMap<>();
+    for (Category category : database.categoryDao().getAll()) {
+      categoriesById.put(category.id, category);
+    }
+    Map<Long, Double> walletPlanned = new HashMap<>();
+    for (CategoryAmountSum row : database.walletBudgetDao().sumPlannedGroupedByCategory()) {
+      walletPlanned.put(row.categoryId, row.total);
+    }
+    Map<Long, Double> profilePlanned = new HashMap<>();
+    for (CategoryBudget budget : database.budgetDao().getAll()) {
+      profilePlanned.put(budget.categoryId, budget.monthlyLimit);
+    }
+    Map<Long, Double> spentByCategory = new HashMap<>();
+    for (CategoryAmountSum row :
+        database
+            .expenseDao()
+            .sumExpensesGroupedByCategoryBetween(periodStartInclusive, periodEndExclusive)) {
+      spentByCategory.put(row.categoryId, row.total);
+    }
+    java.util.HashSet<Long> categoryIds = new java.util.HashSet<>();
+    categoryIds.addAll(walletPlanned.keySet());
+    categoryIds.addAll(profilePlanned.keySet());
+    categoryIds.addAll(spentByCategory.keySet());
+    List<CategoryMoneySummary> result = new ArrayList<>();
+    for (Long categoryId : categoryIds) {
+      Category category = categoriesById.get(categoryId);
+      if (category == null) {
+        continue;
+      }
+      CategoryMoneySummary row = new CategoryMoneySummary();
+      row.category = category;
+      row.walletPlanned = walletPlanned.getOrDefault(categoryId, 0.0);
+      row.profilePlanned = profilePlanned.getOrDefault(categoryId, 0.0);
+      row.spent = spentByCategory.getOrDefault(categoryId, 0.0);
+      if (!row.isEmpty()) {
+        result.add(row);
+      }
+    }
+    result.sort(
+        (a, b) -> {
+          int bySpent = Double.compare(b.spent, a.spent);
+          if (bySpent != 0) {
+            return bySpent;
+          }
+          return a.category.name.compareToIgnoreCase(b.category.name);
+        });
+    return result;
+  }
 
   public void setCategoryBudget(long categoryId, double monthlyLimit) {
 
@@ -827,16 +1104,44 @@ public class ExpenseRepository {
   }
 
   public void setWalletCategoryBudget(long sourceId, long categoryId, double monthlyLimit) {
+    setWalletCategoryBudget(sourceId, categoryId, monthlyLimit, null);
+  }
+
+  public void setWalletCategoryBudget(
+      long sourceId, long categoryId, double monthlyLimit, @Nullable String description) {
+    setWalletCategoryBudget(sourceId, -1L, categoryId, monthlyLimit, description);
+  }
+
+  public void setWalletCategoryBudget(
+      long sourceId,
+      long groupId,
+      long categoryId,
+      double monthlyLimit,
+      @Nullable String description) {
     if (monthlyLimit <= 0) {
       database.walletBudgetDao().deleteBySourceAndCategory(sourceId, categoryId);
       return;
     }
+    String note = description != null ? description.trim() : "";
     WalletCategoryBudget existing =
         database.walletBudgetDao().getBySourceAndCategory(sourceId, categoryId);
+    long resolvedGroupId = groupId;
+    if (resolvedGroupId <= 0) {
+      if (existing != null) {
+        resolvedGroupId = existing.groupId;
+      } else {
+        return;
+      }
+    }
     if (existing == null) {
-      database.walletBudgetDao().insert(new WalletCategoryBudget(sourceId, categoryId, monthlyLimit));
+      WalletCategoryBudget row =
+          new WalletCategoryBudget(sourceId, resolvedGroupId, categoryId, monthlyLimit);
+      row.description = note;
+      database.walletBudgetDao().insert(row);
     } else {
       existing.monthlyLimit = monthlyLimit;
+      existing.description = note;
+      existing.groupId = resolvedGroupId;
       database.walletBudgetDao().update(existing);
     }
   }
@@ -857,14 +1162,63 @@ public class ExpenseRepository {
     return database.walletBudgetDao().getBySource(sourceId);
   }
 
+  public List<WalletBudgetGroup> getWalletBudgetGroups(long sourceId) {
+    return database.walletBudgetGroupDao().getBySource(sourceId);
+  }
+
+  @Nullable
+  public WalletBudgetGroup getWalletBudgetGroup(long groupId) {
+    return database.walletBudgetGroupDao().getById(groupId);
+  }
+
+  public long addWalletBudgetGroup(long sourceId, String title, double budgetAmount) {
+    int order = database.walletBudgetGroupDao().getBySource(sourceId).size();
+    return database
+        .walletBudgetGroupDao()
+        .insert(new WalletBudgetGroup(sourceId, title, budgetAmount, order));
+  }
+
+  public void updateWalletBudgetGroup(WalletBudgetGroup group) {
+    database.walletBudgetGroupDao().update(group);
+  }
+
+  public void deleteWalletBudgetGroup(WalletBudgetGroup group) {
+    database.walletBudgetDao().deleteByGroup(group.id);
+    database.walletBudgetGroupDao().delete(group);
+  }
+
   public List<WalletBudgetWithProgress> getWalletBudgetsWithProgress(
       long sourceId, long periodStartInclusive, long periodEndExclusive) {
+    return getWalletBudgetsWithProgressForBudgets(
+        database.walletBudgetDao().getBySource(sourceId),
+        sourceId,
+        periodStartInclusive,
+        periodEndExclusive);
+  }
+
+  public List<WalletBudgetWithProgress> getWalletBudgetsWithProgressForGroup(
+      long sourceId,
+      long groupId,
+      long periodStartInclusive,
+      long periodEndExclusive) {
+    return getWalletBudgetsWithProgressForBudgets(
+        database.walletBudgetDao().getByGroup(groupId),
+        sourceId,
+        periodStartInclusive,
+        periodEndExclusive);
+  }
+
+  private List<WalletBudgetWithProgress> getWalletBudgetsWithProgressForBudgets(
+      List<WalletCategoryBudget> budgets,
+      long sourceId,
+      long periodStartInclusive,
+      long periodEndExclusive) {
     List<WalletBudgetWithProgress> result = new ArrayList<>();
     Map<Long, Category> categoriesById = new HashMap<>();
     for (Category category : database.categoryDao().getAll()) {
       categoriesById.put(category.id, category);
     }
-    for (WalletCategoryBudget budget : database.walletBudgetDao().getBySource(sourceId)) {
+    for (WalletCategoryBudget budget : budgets) {
       WalletBudgetWithProgress row = new WalletBudgetWithProgress();
       row.budget = budget;
       row.category = categoriesById.get(budget.categoryId);
@@ -877,54 +1231,6 @@ public class ExpenseRepository {
     }
     return result;
   }
-
-  public List<RecurringExpense> getRecurringExpenses() {
-
-    return database.recurringExpenseDao().getAll();
-
-  }
-
-
-
-  public long addRecurring(RecurringExpense recurring) {
-
-    return database.recurringExpenseDao().insert(recurring);
-
-  }
-
-
-
-  public void updateRecurring(RecurringExpense recurring) {
-
-    database.recurringExpenseDao().update(recurring);
-
-  }
-
-
-
-  public void deleteRecurring(RecurringExpense recurring) {
-
-    database.recurringExpenseDao().delete(recurring);
-
-  }
-
-
-
-  public void postRecurringNow(RecurringExpense recurring) {
-
-    String desc = recurring.description + " (Recurring)";
-
-    addExpense(
-
-        desc, recurring.amount, recurring.categoryId, recurring.sourceId, System.currentTimeMillis());
-
-    recurring.lastPostedMillis = System.currentTimeMillis();
-
-    database.recurringExpenseDao().update(recurring);
-
-  }
-
-
 
   public SalarySettings getSalarySettings() {
 
@@ -962,159 +1268,6 @@ public class ExpenseRepository {
 
 
 
-  /** Runs salary deposit (when due) and recurring expenses per settings. */
-
-  public void processAutomaticPayCycle() {
-
-    SalarySettings salary = database.salarySettingsDao().get();
-
-    Calendar now = Calendar.getInstance();
-
-    boolean salaryPosted = false;
-
-    if (salary != null && PayScheduleHelper.isSalaryDue(salary, now)) {
-
-      depositSalary(salary, now);
-
-      salaryPosted = true;
-
-    }
-
-    if (salary != null && salary.active && salary.deductRecurringOnSalary) {
-
-      if (salaryPosted) {
-
-        long cycleStart = PayScheduleHelper.cycleStartForSalary(salary, now);
-
-        for (RecurringExpense recurring : database.recurringExpenseDao().getActive()) {
-
-          if (PayScheduleHelper.isRecurringDueInCycle(recurring, cycleStart, now)) {
-
-            postRecurringNow(recurring);
-
-          }
-
-        }
-
-      }
-
-    } else {
-
-      processDueRecurring();
-
-    }
-
-  }
-
-
-
-  public void depositSalaryNow() {
-
-    SalarySettings salary = database.salarySettingsDao().get();
-
-    if (salary == null || salary.amount <= 0 || salary.sourceId <= 0) {
-
-      return;
-
-    }
-
-    Calendar now = Calendar.getInstance();
-
-    depositSalary(salary, now);
-
-    if (salary.deductRecurringOnSalary) {
-
-      long cycleStart = PayScheduleHelper.cycleStartForSalary(salary, now);
-
-      for (RecurringExpense recurring : database.recurringExpenseDao().getActive()) {
-
-        if (PayScheduleHelper.isRecurringDueInCycle(recurring, cycleStart, now)) {
-
-          postRecurringNow(recurring);
-
-        }
-
-      }
-
-    }
-
-  }
-
-
-
-  private void depositSalary(SalarySettings salary, Calendar now) {
-
-    long ts = PayScheduleHelper.startOfDayMillis(now);
-
-    addIncome("Salary", salary.amount, salary.sourceId, ts);
-
-    salary.lastPostedMillis = ts;
-
-    database.salarySettingsDao().update(salary);
-
-  }
-
-
-
-  public void processDueRecurring() {
-
-    Calendar now = Calendar.getInstance();
-
-    long monthStart = startOfCurrentMonthMillis();
-
-    long weekStart = startOfWeekMillis(now);
-
-    SalarySettings salary = database.salarySettingsDao().get();
-
-    if (salary != null && salary.active && salary.deductRecurringOnSalary) {
-
-      return;
-
-    }
-
-
-
-    for (RecurringExpense recurring : database.recurringExpenseDao().getActive()) {
-
-      boolean due = false;
-
-      if (RecurringExpense.INTERVAL_MONTHLY.equals(recurring.intervalType)) {
-
-        int today = now.get(Calendar.DAY_OF_MONTH);
-
-        int dueDay = Math.max(1, Math.min(28, recurring.dayOfMonth));
-
-        due = today >= dueDay && recurring.lastPostedMillis < monthStart;
-
-      } else if (RecurringExpense.INTERVAL_WEEKLY.equals(recurring.intervalType)) {
-
-        due = recurring.lastPostedMillis < weekStart;
-
-      } else if (RecurringExpense.INTERVAL_BIWEEKLY.equals(recurring.intervalType)) {
-
-        if (recurring.lastPostedMillis > 0) {
-
-          long nextDue = recurring.lastPostedMillis + 14L * DAY_MILLIS;
-
-          due =
-
-              PayScheduleHelper.startOfDayMillis(now)
-
-                  >= PayScheduleHelper.startOfDayMillis(nextDue);
-
-        }
-
-      }
-
-      if (due) {
-
-        postRecurringNow(recurring);
-
-      }
-
-    }
-
-  }
 
 
 
@@ -1131,26 +1284,6 @@ public class ExpenseRepository {
     calendar.set(Calendar.MILLISECOND, 0);
 
     return calendar.getTimeInMillis();
-
-  }
-
-
-
-  private static long startOfWeekMillis(Calendar reference) {
-
-    Calendar cal = (Calendar) reference.clone();
-
-    cal.set(Calendar.HOUR_OF_DAY, 0);
-
-    cal.set(Calendar.MINUTE, 0);
-
-    cal.set(Calendar.SECOND, 0);
-
-    cal.set(Calendar.MILLISECOND, 0);
-
-    cal.set(Calendar.DAY_OF_WEEK, cal.getFirstDayOfWeek());
-
-    return cal.getTimeInMillis();
 
   }
 
@@ -1236,6 +1369,424 @@ public class ExpenseRepository {
 
     return calendar.getTimeInMillis();
 
+  }
+
+  public List<CreditEntry> getCreditEntries() {
+    return database.creditDao().getAll();
+  }
+
+  public List<CreditEntry> getOpenCreditEntries() {
+    return database.creditDao().getOpenCredits();
+  }
+
+  @Nullable
+  public CreditEntry getCreditEntry(long id) {
+    return database.creditDao().getById(id);
+  }
+
+  public double getTotalCreditOwed() {
+    return database.creditDao().totalOwed();
+  }
+
+  public long addCreditEntry(String creditorName, double amountOwed, String note) {
+    return addCreditEntry(creditorName, amountOwed, note, System.currentTimeMillis());
+  }
+
+  public long addCreditEntry(String creditorName, double amountOwed, String note, long dateMillis) {
+    CreditEntry entry = new CreditEntry(creditorName, amountOwed);
+    if (note != null) {
+      entry.note = note.trim();
+    }
+    entry.originalAmount = amountOwed;
+    long now = System.currentTimeMillis();
+    entry.updatedAtMillis = now;
+    entry.dateMillis = dateMillis > 0 ? dateMillis : now;
+    return database.creditDao().insert(entry);
+  }
+
+  public void updateCreditEntry(CreditEntry entry) {
+    if (entry.originalAmount < entry.amountOwed) {
+      entry.originalAmount = entry.amountOwed;
+    }
+    if (entry.amountOwed > EPSILON) {
+      entry.paidAtMillis = 0;
+    }
+    entry.updatedAtMillis = System.currentTimeMillis();
+    if (entry.dateMillis <= 0) {
+      entry.dateMillis = entry.updatedAtMillis;
+    }
+    database.creditDao().update(entry);
+  }
+
+  private static final double EPSILON = 0.000_001;
+
+  public void deleteCreditEntry(CreditEntry entry) {
+    database.creditDao().delete(entry);
+  }
+
+  public List<SpendPlanGroup> getSpendPlanGroups() {
+    return database.spendPlanGroupDao().getAll();
+  }
+
+  @Nullable
+  public SpendPlanGroup getSpendPlanGroup(long groupId) {
+    return database.spendPlanGroupDao().getById(groupId);
+  }
+
+  public long addSpendPlanGroup(String title, double budgetAmount) {
+    int order = database.spendPlanGroupDao().getAll().size();
+    return database
+        .spendPlanGroupDao()
+        .insert(new SpendPlanGroup(title, budgetAmount, order));
+  }
+
+  public void updateSpendPlanGroup(SpendPlanGroup group) {
+    database.spendPlanGroupDao().update(group);
+  }
+
+  public void deleteSpendPlanGroup(SpendPlanGroup group) {
+    database.spendPlanDao().deleteByGroup(group.id);
+    database.spendPlanGroupDao().delete(group);
+  }
+
+  public List<SpendPlanItem> getSpendPlanItems() {
+    return database.spendPlanDao().getAll();
+  }
+
+  public List<SpendPlanItem> getSpendPlanItemsForGroup(long groupId) {
+    return database.spendPlanDao().getByGroup(groupId);
+  }
+
+  public double getSpendPlanEstimatedOpenTotal() {
+    return database.spendPlanDao().totalEstimatedOpen();
+  }
+
+  public long addSpendPlanItem(long groupId, String title, double estimatedAmount, String note) {
+    return addSpendPlanItem(groupId, title, estimatedAmount, note, 0);
+  }
+
+  public long addSpendPlanItem(
+      long groupId, String title, double estimatedAmount, String note, double paidAmount) {
+    SpendPlanItem item = new SpendPlanItem(groupId, title, estimatedAmount, note);
+    item.paidAmount = Math.max(0, paidAmount);
+    item.done = item.isFullyBought();
+    return database.spendPlanDao().insert(item);
+  }
+
+  public void setSpendPlanPaidAmount(SpendPlanItem item, double paidAmount) {
+    item.paidAmount = Math.max(0, paidAmount);
+    if (item.hasPlannedAmount() && item.paidAmount > item.estimatedAmount) {
+      item.paidAmount = item.estimatedAmount;
+    }
+    item.done = item.isFullyBought();
+    updateSpendPlanItem(item);
+  }
+
+  public void updateSpendPlanItem(SpendPlanItem item) {
+    item.updatedAtMillis = System.currentTimeMillis();
+    database.spendPlanDao().update(item);
+  }
+
+  public void deleteSpendPlanItem(SpendPlanItem item) {
+    database.spendPlanDao().delete(item);
+  }
+
+  public void logSpendPlanPurchase(SpendPlanItem item, double amount) {
+    if (amount <= 0) {
+      return;
+    }
+    item.paidAmount += amount;
+    if (item.hasPlannedAmount() && item.paidAmount >= item.estimatedAmount - EPSILON) {
+      item.paidAmount = item.estimatedAmount;
+      item.done = true;
+    } else {
+      item.done = item.isFullyBought();
+    }
+    updateSpendPlanItem(item);
+  }
+
+  public void markSpendPlanBought(SpendPlanItem item) {
+    if (item.hasPlannedAmount()) {
+      item.paidAmount = item.estimatedAmount;
+    }
+    item.done = true;
+    updateSpendPlanItem(item);
+  }
+
+  public List<PlanCategoryFund> getPlanCategoryFunds() {
+    return database.planCategoryFundDao().getAll();
+  }
+
+  @Nullable
+  public PlanCategoryFund getPlanCategoryFund(long fundId) {
+    return database.planCategoryFundDao().getById(fundId);
+  }
+
+  @Nullable
+  public PlanCategoryFund getPlanCategoryFundByCategory(long categoryId) {
+    return database.planCategoryFundDao().getByCategoryId(categoryId);
+  }
+
+  public List<PlanCategoryFolder> getPlanCategoryFolders() {
+    return database.planCategoryFolderDao().getAll();
+  }
+
+  @Nullable
+  public PlanCategoryFolder getPlanCategoryFolder(long folderId) {
+    return database.planCategoryFolderDao().getById(folderId);
+  }
+
+  public long addPlanCategoryFolder(String title) {
+    int order = database.planCategoryFolderDao().getAll().size();
+    return database
+        .planCategoryFolderDao()
+        .insert(new PlanCategoryFolder(title.trim(), order));
+  }
+
+  public void updatePlanCategoryFolder(PlanCategoryFolder folder) {
+    database.planCategoryFolderDao().update(folder);
+  }
+
+  public void deletePlanCategoryFolder(PlanCategoryFolder folder) {
+    database.planCategoryFolderDao().delete(folder);
+  }
+
+  public long addPlanCategoryFund(long categoryId, long folderId) {
+    if (folderId <= 0 || getPlanCategoryFundByCategory(categoryId) != null) {
+      return -1;
+    }
+    int order = database.planCategoryFundDao().getByFolder(folderId).size();
+    return database
+        .planCategoryFundDao()
+        .insert(new PlanCategoryFund(categoryId, folderId, 0, order));
+  }
+
+  /** Sum budget left (planned − spent in period) for wallets chosen for this plan category. */
+  public double sumPlanCategoryFundAllocated(
+      long fundId, long periodStartInclusive, long periodEndExclusive) {
+    PlanCategoryFund fund = database.planCategoryFundDao().getById(fundId);
+    if (fund == null) {
+      return 0;
+    }
+    double total = 0;
+    for (PlanCategoryFundWallet row : database.planCategoryFundWalletDao().getByFund(fundId)) {
+      total +=
+          planCategoryWalletLeft(
+              fund.categoryId, row, periodStartInclusive, periodEndExclusive);
+    }
+    return total;
+  }
+
+  public double planCategoryWalletLeft(
+      long categoryId,
+      PlanCategoryFundWallet row,
+      long periodStartInclusive,
+      long periodEndExclusive) {
+    WalletCategoryBudget budget =
+        database.walletBudgetDao().getBySourceAndCategory(row.sourceId, categoryId);
+    if (budget == null) {
+      return 0;
+    }
+    double spent =
+        database
+            .expenseDao()
+            .sumExpensesBySourceCategoryBetween(
+                row.sourceId, categoryId, periodStartInclusive, periodEndExclusive);
+    return budget.monthlyLimit - spent;
+  }
+
+  public List<WalletCategoryBudget> getWalletBudgetsForCategory(long categoryId) {
+    return database.walletBudgetDao().getByCategory(categoryId);
+  }
+
+  /** Links every wallet that has a budget line for this category (skips already linked). */
+  public int linkAllWalletBudgetsForPlanCategory(long fundId, long categoryId) {
+    int added = 0;
+    for (WalletCategoryBudget budget : database.walletBudgetDao().getByCategory(categoryId)) {
+      if (database.planCategoryFundWalletDao().getByFundAndSource(fundId, budget.sourceId) != null) {
+        continue;
+      }
+      setPlanCategoryFundWalletAmount(fundId, budget.sourceId, 1, null);
+      added++;
+    }
+    return added;
+  }
+
+  public double getCompiledTotalForFolder(
+      long folderId, long periodStartInclusive, long periodEndExclusive) {
+    double total = 0;
+    for (PlanCategoryFund fund : database.planCategoryFundDao().getByFolder(folderId)) {
+      total += sumPlanCategoryFundAllocated(fund.id, periodStartInclusive, periodEndExclusive);
+    }
+    return total;
+  }
+
+  public List<PlanCategoryFolderSummary> getPlanCategoryFolderSummaries(
+      long periodStartInclusive, long periodEndExclusive) {
+    List<PlanCategoryFolderSummary> result = new ArrayList<>();
+    for (PlanCategoryFolder folder : database.planCategoryFolderDao().getAll()) {
+      PlanCategoryFolderSummary row = new PlanCategoryFolderSummary();
+      row.folder = folder;
+      List<PlanCategoryFund> funds = database.planCategoryFundDao().getByFolder(folder.id);
+      row.categoryCount = funds.size();
+      row.compiledTotal =
+          getCompiledTotalForFolder(folder.id, periodStartInclusive, periodEndExclusive);
+      result.add(row);
+    }
+    return result;
+  }
+
+  public List<PlanCategoryFundSummary> getPlanCategoryFundSummariesForFolder(
+      long folderId, long periodStartInclusive, long periodEndExclusive) {
+    List<PlanCategoryFundSummary> result = new ArrayList<>();
+    for (PlanCategoryFund fund : database.planCategoryFundDao().getByFolder(folderId)) {
+      PlanCategoryFundSummary summary =
+          getPlanCategoryFundSummary(fund.id, periodStartInclusive, periodEndExclusive);
+      if (summary != null) {
+        result.add(summary);
+      }
+    }
+    return result;
+  }
+
+  public void updatePlanCategoryFund(PlanCategoryFund fund) {
+    database.planCategoryFundDao().update(fund);
+  }
+
+  public void deletePlanCategoryFund(PlanCategoryFund fund) {
+    database.planCategoryFundWalletDao().deleteByFund(fund.id);
+    database.planCategoryFundDao().delete(fund);
+  }
+
+  public void setPlanCategoryFundWalletAmount(
+      long fundId, long sourceId, double amount, @Nullable String note) {
+    if (amount <= 0) {
+      PlanCategoryFundWallet existing =
+          database.planCategoryFundWalletDao().getByFundAndSource(fundId, sourceId);
+      if (existing != null) {
+        database.planCategoryFundWalletDao().delete(existing);
+      }
+      return;
+    }
+    String n = note != null ? note.trim() : "";
+    PlanCategoryFundWallet existing =
+        database.planCategoryFundWalletDao().getByFundAndSource(fundId, sourceId);
+    if (existing == null) {
+      database
+          .planCategoryFundWalletDao()
+          .insert(new PlanCategoryFundWallet(fundId, sourceId, amount, n));
+    } else {
+      existing.amount = amount;
+      existing.note = n;
+      database.planCategoryFundWalletDao().update(existing);
+    }
+  }
+
+  public PlanCategoryFundSummary getPlanCategoryFundSummary(
+      long fundId, long periodStartInclusive, long periodEndExclusive) {
+    PlanCategoryFund fund = database.planCategoryFundDao().getById(fundId);
+    if (fund == null) {
+      return null;
+    }
+    PlanCategoryFundSummary summary = new PlanCategoryFundSummary();
+    summary.fund = fund;
+    for (Category c : database.categoryDao().getAll()) {
+      if (c.id == fund.categoryId) {
+        summary.category = c;
+        break;
+      }
+    }
+    double allocated = 0;
+    for (PlanCategoryFundWallet row : database.planCategoryFundWalletDao().getByFund(fundId)) {
+      PaymentSource wallet = database.paymentSourceDao().getById(row.sourceId);
+      PlanCategoryFundWalletLine line = new PlanCategoryFundWalletLine(row, wallet);
+      line.displayAmount =
+          planCategoryWalletLeft(
+              fund.categoryId, row, periodStartInclusive, periodEndExclusive);
+      summary.walletLines.add(line);
+      allocated += line.displayAmount;
+    }
+    summary.allocated = allocated;
+    return summary;
+  }
+
+  @Nullable
+  public CategoryWalletBudgetCompile compileWalletBudgetForCategory(long categoryId) {
+    Category category = null;
+    for (Category c : database.categoryDao().getAll()) {
+      if (c.id == categoryId) {
+        category = c;
+        break;
+      }
+    }
+    if (category == null) {
+      return null;
+    }
+    Map<Long, PaymentSource> walletsById = new HashMap<>();
+    for (PaymentSource source : database.paymentSourceDao().getAll()) {
+      walletsById.put(source.id, source);
+    }
+    CategoryWalletBudgetCompile row = new CategoryWalletBudgetCompile();
+    row.category = category;
+    for (WalletCategoryBudget budget : database.walletBudgetDao().getByCategory(categoryId)) {
+      row.walletLines.add(
+          new WalletBudgetCategoryLine(budget, walletsById.get(budget.sourceId)));
+      row.totalAmount += budget.monthlyLimit;
+    }
+    return row;
+  }
+
+  public double getPlanCategoryCompiledGrandTotal(
+      long periodStartInclusive, long periodEndExclusive) {
+    double total = 0;
+    for (PlanCategoryFund fund : database.planCategoryFundDao().getAll()) {
+      total += sumPlanCategoryFundAllocated(fund.id, periodStartInclusive, periodEndExclusive);
+    }
+    return total;
+  }
+
+  /** Sums wallet budget line amounts per category (all wallets combined). */
+  public List<CategoryWalletBudgetCompile> getWalletBudgetCompiledByCategory() {
+    Map<Long, Category> categoriesById = new HashMap<>();
+    for (Category category : database.categoryDao().getAll()) {
+      categoriesById.put(category.id, category);
+    }
+    Map<Long, PaymentSource> walletsById = new HashMap<>();
+    for (PaymentSource source : database.paymentSourceDao().getAll()) {
+      walletsById.put(source.id, source);
+    }
+    List<CategoryWalletBudgetCompile> result = new ArrayList<>();
+    for (CategoryAmountSum sum : database.walletBudgetDao().sumPlannedGroupedByCategory()) {
+      Category category = categoriesById.get(sum.categoryId);
+      if (category == null) {
+        continue;
+      }
+      CategoryWalletBudgetCompile row = new CategoryWalletBudgetCompile();
+      row.category = category;
+      row.totalAmount = sum.total;
+      for (WalletCategoryBudget budget : database.walletBudgetDao().getByCategory(sum.categoryId)) {
+        row.walletLines.add(
+            new WalletBudgetCategoryLine(budget, walletsById.get(budget.sourceId)));
+      }
+      result.add(row);
+    }
+    result.sort(
+        (a, b) -> {
+          int byTotal = Double.compare(b.totalAmount, a.totalAmount);
+          if (byTotal != 0) {
+            return byTotal;
+          }
+          return a.category.name.compareToIgnoreCase(b.category.name);
+        });
+    return result;
+  }
+
+  public double getWalletBudgetCompiledGrandTotal() {
+    double total = 0;
+    for (CategoryAmountSum sum : database.walletBudgetDao().sumPlannedGroupedByCategory()) {
+      total += sum.total;
+    }
+    return total;
   }
 
   public String exportBackupJson() throws Exception {

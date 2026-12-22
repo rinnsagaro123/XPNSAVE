@@ -20,17 +20,16 @@ import com.example.xpnsave.R;
 import com.example.xpnsave.XpnsaveApp;
 import com.example.xpnsave.data.ExpenseRepository;
 import com.example.xpnsave.data.PaymentSource;
-import com.example.xpnsave.data.SalarySettings;
 import com.example.xpnsave.data.TransactionWithDetails;
 import com.example.xpnsave.ui.home.DashboardPeriod;
 import com.example.xpnsave.ui.home.DashboardPeriodDialog;
 import com.example.xpnsave.ui.home.DashboardPeriodHelper;
-import com.example.xpnsave.ui.home.DashboardPeriodPrefs;
+import com.example.xpnsave.ui.home.HomeLogPeriodPrefs;
 import com.example.xpnsave.ui.home.MoneyFlowLogAdapter;
+import com.example.xpnsave.util.SystemBars;
 import com.example.xpnsave.util.BalanceVisibilityPrefs;
 import com.example.xpnsave.util.MoneyFormat;
 import com.google.android.material.button.MaterialButton;
-import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
 
 import java.util.Calendar;
@@ -48,21 +47,25 @@ public class HomeFragment extends Fragment {
 
   private ExpenseRepository repository;
   private TextView totalBalance;
+  private TextView dashboardTotalCredit;
   private ImageButton dashboardTotalBalanceVisibilityToggle;
   private TextView totalExpenses;
   private TextView totalIncome;
   private TextView periodExpensesLabel;
   private TextView periodReceivedLabel;
+  private TextView homeLogPeriodLabel;
   private TextView flowLogEmpty;
   private TextView flowLogPageSummary;
   private MaterialButton flowLogLoadMore;
   private MoneyFlowLogAdapter flowLogAdapter;
-  private DashboardPeriod period;
+  private DashboardPeriod logPeriod;
+  private long logRangeStart;
+  private long logRangeEnd;
 
   private FloatingActionButton homeAddFab;
-  private ExtendedFloatingActionButton homeFabLogExpense;
-  private ExtendedFloatingActionButton homeFabLogIncome;
-  private ExtendedFloatingActionButton homeFabLogTransfer;
+  private MaterialButton homeFabLogExpense;
+  private MaterialButton homeFabLogIncome;
+  private MaterialButton homeFabLogTransfer;
   private boolean fabMenuOpen;
 
   private ExecutorService logLoader;
@@ -88,6 +91,7 @@ public class HomeFragment extends Fragment {
     repository = ((XpnsaveApp) requireActivity().getApplication()).getRepository();
 
     totalBalance = view.findViewById(R.id.dashboardTotalBalance);
+    dashboardTotalCredit = view.findViewById(R.id.dashboardTotalCredit);
     dashboardTotalBalanceVisibilityToggle =
         view.findViewById(R.id.dashboardTotalBalanceVisibilityToggle);
     dashboardTotalBalanceVisibilityToggle.setOnClickListener(v -> toggleDashboardBalanceVisibility());
@@ -95,6 +99,7 @@ public class HomeFragment extends Fragment {
     totalIncome = view.findViewById(R.id.dashboardTotalIncome);
     periodExpensesLabel = view.findViewById(R.id.dashboardPeriodExpenses);
     periodReceivedLabel = view.findViewById(R.id.dashboardPeriodReceived);
+    homeLogPeriodLabel = view.findViewById(R.id.homeLogPeriodLabel);
     flowLogEmpty = view.findViewById(R.id.homeFlowLogEmpty);
     flowLogPageSummary = view.findViewById(R.id.homeFlowLogPageSummary);
     flowLogLoadMore = view.findViewById(R.id.homeFlowLogLoadMore);
@@ -110,23 +115,31 @@ public class HomeFragment extends Fragment {
       logLoader = Executors.newSingleThreadExecutor();
     }
 
-    view.findViewById(R.id.expensePeriodSettings).setOnClickListener(v -> showPeriodPicker());
-    view.findViewById(R.id.receivedPeriodSettings).setOnClickListener(v -> showPeriodPicker());
+    view.findViewById(R.id.homeLogPeriodSettings).setOnClickListener(v -> showLogPeriodPicker());
 
     view.findViewById(R.id.totalExpensesCard)
         .setOnClickListener(
             v -> {
               if (requireActivity() instanceof MainActivity) {
-                ((MainActivity) requireActivity()).openExpensesTab();
+                ((MainActivity) requireActivity()).openExpensesSpentTab();
               }
             });
     view.findViewById(R.id.totalReceivedCard)
         .setOnClickListener(
             v -> {
               if (requireActivity() instanceof MainActivity) {
-                ((MainActivity) requireActivity()).openWalletTab();
+                ((MainActivity) requireActivity()).openExpensesIncomeTab();
               }
             });
+    view.findViewById(R.id.totalCreditCard)
+        .setOnClickListener(
+            v -> {
+              if (requireActivity() instanceof MainActivity) {
+                ((MainActivity) requireActivity()).openCreditTab();
+              }
+            });
+
+    SystemBars.applyFabStackInsets(view.findViewById(R.id.homeFabStack));
 
     homeAddFab = view.findViewById(R.id.homeAddFab);
     homeFabLogExpense = view.findViewById(R.id.homeFabLogExpense);
@@ -169,7 +182,7 @@ public class HomeFragment extends Fragment {
   @Override
   public void onResume() {
     super.onResume();
-    period = DashboardPeriodPrefs.getPeriod(requireContext());
+    logPeriod = HomeLogPeriodPrefs.getPeriod(requireContext());
     refresh();
   }
 
@@ -177,26 +190,67 @@ public class HomeFragment extends Fragment {
     if (repository == null) {
       return;
     }
-    if (period == null) {
-      period = DashboardPeriodPrefs.getPeriod(requireContext());
-    }
+    refreshBalanceHeader();
+    refreshLedgerCards();
+    refreshLogHistory(null);
+  }
 
+  /** Expense / received card totals — same range as log history period. */
+  public void refreshLedgerCards() {
+    if (repository == null || !isAdded()) {
+      return;
+    }
+    DashboardPeriod period = HomeLogPeriodPrefs.getPeriod(requireContext());
+    Calendar now = Calendar.getInstance();
+    DashboardPeriodHelper.Range range = DashboardPeriodHelper.rangeFor(period, now);
+    String periodLabel = DashboardPeriodHelper.labelFor(requireContext(), period, now);
+
+    periodExpensesLabel.setText(
+        getString(R.string.dashboard_spending_in_period, periodLabel));
+    periodReceivedLabel.setText(
+        getString(R.string.dashboard_received_in_period, periodLabel));
+
+    boolean amountsVisible = !BalanceVisibilityPrefs.isAmountsHidden(requireContext());
+    totalExpenses.setText(
+        MoneyFormat.format(
+            repository.sumExpensesInRange(range.startInclusive, range.endExclusive),
+            amountsVisible));
+    totalIncome.setText(
+        MoneyFormat.format(
+            repository.sumIncomeInRange(range.startInclusive, range.endExclusive),
+            amountsVisible));
+  }
+
+  private void refreshBalanceHeader() {
     boolean amountsVisible = !BalanceVisibilityPrefs.isAmountsHidden(requireContext());
     cachedTotalBalance = repository.getTotalBalance();
     totalBalance.setText(MoneyFormat.format(cachedTotalBalance, amountsVisible));
+    if (dashboardTotalCredit != null) {
+      dashboardTotalCredit.setText(
+          MoneyFormat.format(repository.getTotalCreditOwed(), amountsVisible));
+    }
     updateDashboardVisibilityToggleUi(amountsVisible);
+  }
 
-    SalarySettings salary = repository.getSalarySettings();
-    DashboardPeriodHelper.Range range =
-        DashboardPeriodHelper.rangeFor(period, salary, Calendar.getInstance());
-    String periodLabel = DashboardPeriodHelper.labelFor(requireContext(), period);
-    periodExpensesLabel.setText(periodLabel);
-    periodReceivedLabel.setText(periodLabel);
+  private void refreshLogHistory(@Nullable DashboardPeriod logPeriodOverride) {
+    if (repository == null || !isAdded()) {
+      return;
+    }
+    logPeriod =
+        logPeriodOverride != null
+            ? logPeriodOverride
+            : HomeLogPeriodPrefs.getPeriod(requireContext());
 
-    totalExpenses.setText(
-        MoneyFormat.format(repository.sumExpensesInRange(range.startInclusive, range.endExclusive)));
-    totalIncome.setText(
-        MoneyFormat.format(repository.sumIncomeInRange(range.startInclusive, range.endExclusive)));
+    Calendar now = Calendar.getInstance();
+    DashboardPeriodHelper.Range logRange = DashboardPeriodHelper.rangeFor(logPeriod, now);
+    logRangeStart = logRange.startInclusive;
+    logRangeEnd = logRange.endExclusive;
+    if (homeLogPeriodLabel != null) {
+      homeLogPeriodLabel.setText(
+          getString(
+              R.string.home_log_period_caption,
+              DashboardPeriodHelper.labelFor(requireContext(), logPeriod, now)));
+    }
 
     Map<Long, String> walletNames = new HashMap<>();
     for (PaymentSource source : repository.getPaymentSources()) {
@@ -216,11 +270,13 @@ public class HomeFragment extends Fragment {
     if (logLoader == null || logLoader.isShutdown()) {
       return;
     }
+    final long rangeStart = logRangeStart;
+    final long rangeEnd = logRangeEnd;
     logLoader.execute(
         () -> {
-          int total = repository.countActiveTransactions();
+          int total = repository.countActiveTransactionsInRange(rangeStart, rangeEnd);
           List<TransactionWithDetails> page =
-              repository.getRecentFlowLog(FLOW_LOG_PAGE_SIZE, 0);
+              repository.getFlowLogInRange(FLOW_LOG_PAGE_SIZE, 0, rangeStart, rangeEnd);
           mainHandler.post(
               () -> {
                 if (!isAdded() || generation != logLoadGeneration.get()) {
@@ -240,6 +296,8 @@ public class HomeFragment extends Fragment {
       return;
     }
     final int offset = flowLogNextOffset;
+    final long rangeStart = logRangeStart;
+    final long rangeEnd = logRangeEnd;
     final double balanceAfterNewestInPage;
     if (flowLogAdapter.getLoadedCount() == 0) {
       balanceAfterNewestInPage = cachedTotalBalance;
@@ -258,7 +316,7 @@ public class HomeFragment extends Fragment {
     logLoader.execute(
         () -> {
           List<TransactionWithDetails> page =
-              repository.getRecentFlowLog(FLOW_LOG_PAGE_SIZE, offset);
+              repository.getFlowLogInRange(FLOW_LOG_PAGE_SIZE, offset, rangeStart, rangeEnd);
           mainHandler.post(
               () -> {
                 if (!isAdded() || generation != logLoadGeneration.get()) {
@@ -317,13 +375,15 @@ public class HomeFragment extends Fragment {
     }
   }
 
-  private void showPeriodPicker() {
+  private void showLogPeriodPicker() {
     DashboardPeriodDialog.show(
         requireContext(),
-        period,
+        getString(R.string.home_log_period_title),
+        logPeriod,
         chosen -> {
-          period = chosen;
-          refresh();
+          HomeLogPeriodPrefs.setPeriod(requireContext(), chosen);
+          refreshLogHistory(chosen);
+          refreshLedgerCards();
         });
   }
 
@@ -356,10 +416,11 @@ public class HomeFragment extends Fragment {
     hideFabOption(homeFabLogExpense);
   }
 
-  private void revealFabOption(ExtendedFloatingActionButton button) {
-    button.setVisibility(View.VISIBLE);
+  private void revealFabOption(MaterialButton button) {
+    button.animate().cancel();
     button.setAlpha(0f);
-    button.setTranslationY(button.getHeight() > 0 ? button.getHeight() * 0.4f : 24f);
+    button.setTranslationY(16f);
+    button.setVisibility(View.VISIBLE);
     button
         .animate()
         .alpha(1f)
@@ -368,16 +429,20 @@ public class HomeFragment extends Fragment {
         .start();
   }
 
-  private void hideFabOption(ExtendedFloatingActionButton button) {
+  private void hideFabOption(MaterialButton button) {
+    button.animate().cancel();
     button
         .animate()
         .alpha(0f)
-        .translationY(24f)
+        .translationY(12f)
         .setDuration(FAB_ANIM_MS)
         .withEndAction(
             () -> {
-              button.setVisibility(View.GONE);
-              button.setTranslationY(0f);
+              if (!fabMenuOpen) {
+                button.setVisibility(View.GONE);
+                button.setAlpha(1f);
+                button.setTranslationY(0f);
+              }
             })
         .start();
   }

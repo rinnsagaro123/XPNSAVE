@@ -1,6 +1,7 @@
 package com.example.xpnsave.util;
 
 import android.content.Context;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewParent;
 import android.view.inputmethod.InputMethodManager;
@@ -24,53 +25,142 @@ public final class KeyboardUtil {
   }
 
   /**
-   * Hides the keyboard when opening an exposed dropdown, then opens the list explicitly.
+   * Paid via: tap field or ▾ opens list; tap again (field or ▾) while open closes it. No keyboard.
    */
   public static void dismissKeyboardWhenUsingDropdown(
       MaterialAutoCompleteTextView dropdown, View... clearFocusFrom) {
     if (dropdown == null) {
       return;
     }
-    Runnable openDropdown =
-        () -> {
-          for (View field : clearFocusFrom) {
-            if (field != null) {
-              field.clearFocus();
-            }
+    DropdownToggle toggle = new DropdownToggle(dropdown, clearFocusFrom);
+
+    dropdown.setOnTouchListener(
+        (v, event) -> {
+          if (event.getAction() != MotionEvent.ACTION_UP) {
+            return false;
           }
-          hideSoftKeyboard(dropdown);
-          dropdown.requestFocus();
-          DropdownUi.limitDropDownHeight(dropdown, () -> dropdown.showDropDown());
-        };
+          toggle.onFieldTap();
+          return true;
+        });
 
-    dropdown.setOnClickListener(v -> openDropdown.run());
-
-    TextInputLayout textInputLayout = findTextInputLayout(dropdown);
-    if (textInputLayout != null) {
-      textInputLayout.setEndIconOnClickListener(v -> openDropdown.run());
-    }
+    bindEndIconToggle(dropdown, toggle::onEndIconTap);
 
     dropdown.setOnFocusChangeListener(
         (v, hasFocus) -> {
           if (hasFocus) {
-            for (View field : clearFocusFrom) {
-              if (field != null) {
-                field.clearFocus();
-              }
-            }
+            clearFocusExcept(dropdown, clearFocusFrom);
             hideSoftKeyboard(v);
           }
         });
   }
 
+  /**
+   * Spent for: tap field → keyboard; ▾ open/close list; tap field while list is open → close list.
+   */
+  public static void setupEditableExposedDropdown(
+      MaterialAutoCompleteTextView dropdown, View... clearFocusFrom) {
+    if (dropdown == null) {
+      return;
+    }
+    dropdown.setThreshold(0);
+    dropdown.setShowSoftInputOnFocus(true);
+
+    DropdownToggle toggle = new DropdownToggle(dropdown, clearFocusFrom);
+
+    dropdown.setOnTouchListener(
+        (v, event) -> {
+          if (event.getAction() != MotionEvent.ACTION_UP) {
+            return false;
+          }
+          if (toggle.isListOpen()) {
+            toggle.closeList();
+            return true;
+          }
+          clearFocusExcept(dropdown, clearFocusFrom);
+          return false;
+        });
+
+    bindEndIconToggle(dropdown, toggle::onEndIconTap);
+  }
+
+  private static void bindEndIconToggle(MaterialAutoCompleteTextView dropdown, Runnable onEndIconTap) {
+    TextInputLayout textInputLayout = findTextInputLayout(dropdown);
+    if (textInputLayout != null) {
+      textInputLayout.setEndIconOnClickListener(v -> onEndIconTap.run());
+    }
+  }
+
+  private static void clearFocusExcept(View keepFocus, View... others) {
+    for (View field : others) {
+      if (field != null) {
+        field.clearFocus();
+      }
+    }
+  }
+
   private static TextInputLayout findTextInputLayout(MaterialAutoCompleteTextView dropdown) {
-    ViewParent parent = dropdown.getParent();
-    if (parent instanceof View) {
-      ViewParent grand = ((View) parent).getParent();
-      if (grand instanceof TextInputLayout) {
-        return (TextInputLayout) grand;
+    for (ViewParent parent = dropdown.getParent(); parent != null; parent = parent.getParent()) {
+      if (parent instanceof TextInputLayout) {
+        return (TextInputLayout) parent;
       }
     }
     return null;
+  }
+
+  /**
+   * Tracks list open state: Material may dismiss the popup before our ▾ click runs, so
+   * {@link MaterialAutoCompleteTextView#isPopupShowing()} alone is not enough to toggle off.
+   */
+  private static final class DropdownToggle {
+    private final MaterialAutoCompleteTextView dropdown;
+    private final View[] clearFocusFrom;
+    private boolean listOpen;
+
+    DropdownToggle(MaterialAutoCompleteTextView dropdown, View[] clearFocusFrom) {
+      this.dropdown = dropdown;
+      this.clearFocusFrom = clearFocusFrom;
+      dropdown.setOnDismissListener(() -> listOpen = false);
+    }
+
+    boolean isListOpen() {
+      return listOpen || dropdown.isPopupShowing();
+    }
+
+    void onFieldTap() {
+      if (isListOpen()) {
+        closeList();
+      } else {
+        openList();
+      }
+    }
+
+    void onEndIconTap() {
+      // Post so any Material dismiss on the same icon tap finishes first.
+      dropdown.post(
+          () -> {
+            if (isListOpen()) {
+              closeList();
+            } else {
+              openList();
+            }
+          });
+    }
+
+    void closeList() {
+      listOpen = false;
+      dropdown.dismissDropDown();
+    }
+
+    void openList() {
+      clearFocusExcept(dropdown, clearFocusFrom);
+      hideSoftKeyboard(dropdown);
+      dropdown.requestFocus();
+      DropdownUi.limitDropDownHeight(
+          dropdown,
+          () -> {
+            dropdown.showDropDown();
+            listOpen = true;
+          });
+    }
   }
 }

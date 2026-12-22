@@ -2,4 +2,8 @@
 <resources>
     <!-- ~4–5 list rows; list scrolls for more -->
     <dimen name="dropdown_max_height">200dp</dimen>
+    <!-- Matches dashboard card inset; stack is end-aligned so pills sit on the right edge -->
+    <dimen name="home_fab_margin_end">20dp</dimen>
+    <!-- Same width for Log money in / Transfer / Log expense (snug fit, no extra bar) -->
+    <dimen name="home_fab_menu_width">178dp</dimen>
 </resources>

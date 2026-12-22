@@ -8,6 +8,7 @@ import android.view.ViewGroup;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
@@ -19,7 +20,10 @@ import com.example.xpnsave.R;
 import com.example.xpnsave.XpnsaveApp;
 import com.example.xpnsave.data.ExpenseRepository;
 import com.example.xpnsave.data.PaymentSource;
+import com.example.xpnsave.ui.wallet.WalletDetailFragment;
+import com.example.xpnsave.util.DialogUi;
 import com.example.xpnsave.util.MoneyFormat;
+import com.example.xpnsave.util.SystemBars;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
 import com.google.android.material.textfield.TextInputEditText;
 
@@ -28,6 +32,10 @@ public class WalletFragment extends Fragment implements PaymentSourceAdapter.Lis
   private ExpenseRepository repository;
   private PaymentSourceAdapter adapter;
   private TextView moneyAccountsTotal;
+  private View walletListRoot;
+  private View walletDetailContainer;
+  private FloatingActionButton addSourceFab;
+  private OnBackPressedCallback detailBackCallback;
 
   @Nullable
   @Override
@@ -43,6 +51,8 @@ public class WalletFragment extends Fragment implements PaymentSourceAdapter.Lis
     super.onViewCreated(view, savedInstanceState);
     repository = ((XpnsaveApp) requireActivity().getApplication()).getRepository();
 
+    walletListRoot = view.findViewById(R.id.walletListRoot);
+    walletDetailContainer = view.findViewById(R.id.walletDetailContainer);
     moneyAccountsTotal = view.findViewById(R.id.moneyAccountsTotal);
 
     RecyclerView list = view.findViewById(R.id.walletAccountsList);
@@ -51,8 +61,39 @@ public class WalletFragment extends Fragment implements PaymentSourceAdapter.Lis
     adapter.setListener(this);
     list.setAdapter(adapter);
 
-    FloatingActionButton fab = view.findViewById(R.id.addSourceFab);
-    fab.setOnClickListener(v -> showSourceDialog(null));
+    addSourceFab = view.findViewById(R.id.addSourceFab);
+    addSourceFab.setOnClickListener(v -> showSourceDialog(null));
+    SystemBars.applyFabSystemBarMargins(addSourceFab);
+
+    getChildFragmentManager()
+        .addOnBackStackChangedListener(this::syncWalletDetailVisibility);
+
+    detailBackCallback =
+        new OnBackPressedCallback(false) {
+          @Override
+          public void handleOnBackPressed() {
+            getChildFragmentManager().popBackStack();
+          }
+        };
+    requireActivity().getOnBackPressedDispatcher().addCallback(getViewLifecycleOwner(), detailBackCallback);
+
+    syncWalletDetailVisibility();
+  }
+
+  private void syncWalletDetailVisibility() {
+    boolean showingDetail = getChildFragmentManager().getBackStackEntryCount() > 0;
+    if (walletListRoot != null) {
+      walletListRoot.setVisibility(showingDetail ? View.GONE : View.VISIBLE);
+    }
+    if (walletDetailContainer != null) {
+      walletDetailContainer.setVisibility(showingDetail ? View.VISIBLE : View.GONE);
+    }
+    if (addSourceFab != null) {
+      addSourceFab.setVisibility(showingDetail ? View.GONE : View.VISIBLE);
+    }
+    if (detailBackCallback != null) {
+      detailBackCallback.setEnabled(showingDetail);
+    }
   }
 
   @Override
@@ -65,13 +106,28 @@ public class WalletFragment extends Fragment implements PaymentSourceAdapter.Lis
     if (repository == null) {
       return;
     }
-    moneyAccountsTotal.setText(MoneyFormat.format(repository.getTotalBalance()));
-    adapter.setItems(repository.getPaymentSources());
+    if (moneyAccountsTotal != null) {
+      moneyAccountsTotal.setText(MoneyFormat.format(repository.getTotalBalance()));
+    }
+    if (adapter != null) {
+      adapter.setItems(repository.getPaymentSources());
+    }
+    Fragment detail = getChildFragmentManager().findFragmentById(R.id.walletDetailContainer);
+    if (detail instanceof WalletDetailFragment) {
+      ((WalletDetailFragment) detail).refreshIfVisible();
+    }
   }
 
   @Override
   public void onOpen(PaymentSource source) {
-    onEdit(source);
+    walletDetailContainer.setVisibility(View.VISIBLE);
+    walletListRoot.setVisibility(View.GONE);
+    addSourceFab.setVisibility(View.GONE);
+    getChildFragmentManager()
+        .beginTransaction()
+        .replace(R.id.walletDetailContainer, WalletDetailFragment.newInstance(source.id))
+        .addToBackStack("wallet_detail")
+        .commit();
   }
 
   @Override
@@ -159,17 +215,18 @@ public class WalletFragment extends Fragment implements PaymentSourceAdapter.Lis
                         };
                     if (existing != null
                         && Math.abs(parsedBalance - existing.balance) > 0.009) {
-                      new AlertDialog.Builder(requireContext())
-                          .setTitle(R.string.edit_wallet_balance_warning_title)
-                          .setMessage(R.string.edit_wallet_balance_warning_message)
-                          .setPositiveButton(R.string.save, (x, y) -> save.run())
-                          .setNegativeButton(android.R.string.cancel, null)
-                          .show();
+                      DialogUi.show(
+                          new AlertDialog.Builder(requireContext())
+                              .setTitle(R.string.edit_wallet_balance_warning_title)
+                              .setMessage(R.string.edit_wallet_balance_warning_message)
+                              .setPositiveButton(R.string.save, (x, y) -> save.run())
+                              .setNegativeButton(android.R.string.cancel, null));
                     } else {
                       save.run();
                     }
                   });
         });
+    DialogUi.guardModal(dialog);
     dialog.show();
   }
 }

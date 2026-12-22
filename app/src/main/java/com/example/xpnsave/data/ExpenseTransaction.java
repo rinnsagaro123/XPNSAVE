@@ -47,7 +47,9 @@ import androidx.room.PrimaryKey;
       @Index("sourceId"),
       @Index("transactionType"),
       @Index("transferToSourceId"),
-      @Index("archivedAtMillis")
+      @Index("archivedAtMillis"),
+      @Index("creditEntryId"),
+      @Index("spendPlanItemId")
     })
 
 public class ExpenseTransaction {
@@ -87,6 +89,12 @@ public class ExpenseTransaction {
 
   /** When greater than 0, row is hidden from active lists but kept in Archive. */
   public long archivedAtMillis = 0;
+
+  /** When set, this expense payment reduces the linked {@link CreditEntry}. */
+  @Nullable public Long creditEntryId;
+
+  /** When set, this expense counts toward the linked {@link SpendPlanItem} paid amount. */
+  @Nullable public Long spendPlanItemId;
 
   public ExpenseTransaction() {}
 

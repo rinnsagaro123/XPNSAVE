@@ -15,6 +15,7 @@ import com.example.xpnsave.XpnsaveApp;
 import com.example.xpnsave.data.ExpenseRepository;
 import com.example.xpnsave.data.PaymentSource;
 import com.example.xpnsave.data.TransactionWithDetails;
+import com.example.xpnsave.util.DialogUi;
 import com.example.xpnsave.util.SystemBars;
 import com.google.android.material.appbar.MaterialToolbar;
 
@@ -80,30 +81,30 @@ public class ArchiveActivity extends AppCompatActivity {
   }
 
   private void confirmRestore(TransactionWithDetails row) {
-    new AlertDialog.Builder(this)
-        .setTitle(R.string.restore_transaction_title)
-        .setMessage(R.string.restore_transaction_message)
-        .setPositiveButton(
-            R.string.restore,
-            (d, w) -> {
-              repository.restoreArchivedTransaction(row);
-              refresh();
-            })
-        .setNegativeButton(android.R.string.cancel, null)
-        .show();
+    DialogUi.show(
+        new AlertDialog.Builder(this)
+            .setTitle(R.string.restore_transaction_title)
+            .setMessage(R.string.restore_transaction_message)
+            .setPositiveButton(
+                R.string.restore,
+                (d, w) -> {
+                  repository.restoreArchivedTransaction(row);
+                  refresh();
+                })
+            .setNegativeButton(android.R.string.cancel, null));
   }
 
   private void confirmDeleteForever(TransactionWithDetails row) {
-    new AlertDialog.Builder(this)
-        .setTitle(R.string.delete_forever_title)
-        .setMessage(R.string.delete_forever_message)
-        .setPositiveButton(
-            R.string.delete_forever,
-            (d, w) -> {
-              repository.permanentlyDeleteArchived(row);
-              refresh();
-            })
-        .setNegativeButton(android.R.string.cancel, null)
-        .show();
+    DialogUi.show(
+        new AlertDialog.Builder(this)
+            .setTitle(R.string.delete_forever_title)
+            .setMessage(R.string.delete_forever_message)
+            .setPositiveButton(
+                R.string.delete_forever,
+                (d, w) -> {
+                  repository.permanentlyDeleteArchived(row);
+                  refresh();
+                })
+            .setNegativeButton(android.R.string.cancel, null));
   }
 }

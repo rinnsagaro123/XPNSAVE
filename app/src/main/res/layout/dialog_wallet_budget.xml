@@ -4,40 +4,64 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:padding="8dp">
+    android:paddingHorizontal="4dp"
+    android:paddingVertical="8dp">
 
     <TextView
         android:id="@+id/walletBudgetDialogHint"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="8dp"
+        android:layout_marginBottom="12dp"
         android:textColor="@color/text_secondary"
         android:textSize="13sp" />
 
     <com.google.android.material.textfield.TextInputLayout
         android:id="@+id/walletBudgetCategoryLayout"
-        style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox.ExposedDropdownMenu"
+        style="@style/Widget.Xpnsave.TextInput.ExposedDropdown"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:hint="@string/category">
+        android:hint="@string/expense_purpose_label">
 
         <com.google.android.material.textfield.MaterialAutoCompleteTextView
             android:id="@+id/budgetCategoryDropdown"
+            style="@style/Widget.Xpnsave.AutoComplete.Outlined"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:inputType="none" />
+            android:imeOptions="actionNext"
+            android:inputType="textCapSentences"
+            android:maxLines="1" />
     </com.google.android.material.textfield.TextInputLayout>
 
     <com.google.android.material.textfield.TextInputLayout
+        style="@style/Widget.Xpnsave.TextInput.Outlined"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="12dp"
+        android:hint="@string/wallet_budget_description_hint">
+
+        <com.google.android.material.textfield.TextInputEditText
+            android:id="@+id/walletBudgetDescriptionInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:inputType="textCapSentences|textMultiLine"
+            android:maxLines="3"
+            android:textColor="@color/text_primary"
+            android:textSize="16sp" />
+    </com.google.android.material.textfield.TextInputLayout>
+
+    <com.google.android.material.textfield.TextInputLayout
+        style="@style/Widget.Xpnsave.TextInput.Outlined"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
         android:hint="@string/monthly_budget_limit">
 
         <com.google.android.material.textfield.TextInputEditText
             android:id="@+id/budgetLimitInput"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:inputType="numberDecimal" />
+            android:inputType="numberDecimal"
+            android:textColor="@color/text_primary"
+            android:textSize="16sp" />
     </com.google.android.material.textfield.TextInputLayout>
 </LinearLayout>

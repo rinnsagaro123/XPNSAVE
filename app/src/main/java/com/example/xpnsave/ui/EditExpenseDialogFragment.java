@@ -8,17 +8,16 @@ import android.widget.ArrayAdapter;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
-import androidx.fragment.app.DialogFragment;
 import androidx.fragment.app.FragmentManager;
 
 import com.example.xpnsave.MainActivity;
 import com.example.xpnsave.R;
 import com.example.xpnsave.XpnsaveApp;
-import com.example.xpnsave.data.Category;
 import com.example.xpnsave.data.ExpenseRepository;
 import com.example.xpnsave.data.PaymentSource;
 import com.example.xpnsave.data.TransactionWithDetails;
 import com.example.xpnsave.util.DropdownUi;
+import com.example.xpnsave.util.DialogUi;
 import com.example.xpnsave.util.KeyboardUtil;
 import com.example.xpnsave.util.TransactionTimestampPicker;
 import com.google.android.material.button.MaterialButton;
@@ -29,7 +28,7 @@ import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.List;
 
-public class EditExpenseDialogFragment extends DialogFragment {
+public class EditExpenseDialogFragment extends AppDialogFragment {
 
   private static final String ARG_TRANSACTION_ID = "transaction_id";
 
@@ -55,7 +54,6 @@ public class EditExpenseDialogFragment extends DialogFragment {
           .create();
     }
     final TransactionWithDetails expenseRow = row;
-    List<Category> categories = repository.getCategories();
     List<PaymentSource> sources = repository.getPaymentSources();
 
     android.view.View view = getLayoutInflater().inflate(R.layout.dialog_add_expense, null);
@@ -64,23 +62,27 @@ public class EditExpenseDialogFragment extends DialogFragment {
     MaterialAutoCompleteTextView categoryDropdown =
         view.findViewById(R.id.expenseCategoryDropdown);
     MaterialAutoCompleteTextView sourceDropdown = view.findViewById(R.id.expenseSourceDropdown);
+    TextInputEditText planSummary = view.findViewById(R.id.expensePlanSummary);
+    com.google.android.material.textfield.TextInputLayout planLayout =
+        view.findViewById(R.id.expensePlanLayout);
+    MaterialAutoCompleteTextView creditDropdown = view.findViewById(R.id.expenseCreditDropdown);
     MaterialButton pickDate = view.findViewById(R.id.pickTransactionDateButton);
     TextView dateSummary = view.findViewById(R.id.transactionDateSummary);
     TransactionTimestampPicker timestampPicker =
         TransactionTimestampPicker.attach(requireContext(), pickDate, dateSummary);
     timestampPicker.setInitialMillis(row.transaction.timestampMillis);
 
-    List<String> categoryNames = new ArrayList<>();
-    for (Category c : categories) {
-      categoryNames.add(c.name);
-    }
+    long rowSourceId = row.paymentSource != null ? row.paymentSource.id : -1;
+    List<String> categoryNames =
+        CategoryPickerHelper.categoryNamesForExpensePicker(repository, rowSourceId);
     List<String> sourceNames = new ArrayList<>();
     for (PaymentSource s : sources) {
       sourceNames.add(s.name);
     }
 
-    categoryDropdown.setAdapter(
-        new ArrayAdapter<>(requireContext(), android.R.layout.simple_list_item_1, categoryNames));
+    ArrayAdapter<String> categoryAdapter =
+        new ArrayAdapter<>(requireContext(), android.R.layout.simple_list_item_1, categoryNames);
+    categoryDropdown.setAdapter(categoryAdapter);
     sourceDropdown.setAdapter(
         new ArrayAdapter<>(requireContext(), android.R.layout.simple_list_item_1, sourceNames));
     DropdownUi.limitDropDownHeight(categoryDropdown);
@@ -95,10 +97,30 @@ public class EditExpenseDialogFragment extends DialogFragment {
       sourceDropdown.setText(row.paymentSource.name, false);
     }
 
+    long linkedCreditId =
+        row.transaction.creditEntryId != null ? row.transaction.creditEntryId : -1L;
+    final ExpenseCreditPickerHelper creditPicker =
+        ExpenseCreditPickerHelper.bind(
+            requireContext(), repository, creditDropdown, linkedCreditId);
+
+    long linkedPlanId =
+        expenseRow.transaction.spendPlanItemId != null
+            ? expenseRow.transaction.spendPlanItemId
+            : -1L;
+    final ExpensePlanPickerHelper planPicker =
+        ExpensePlanPickerHelper.attach(
+            this, repository, planSummary, planLayout, linkedPlanId, planId -> {});
+    sourceDropdown.setOnItemClickListener(
+        (parent, v, position, id) -> {
+          long sourceId = sources.get(position).id;
+          List<String> names =
+              CategoryPickerHelper.categoryNamesForExpensePicker(repository, sourceId);
+          categoryAdapter.clear();
+          categoryAdapter.addAll(names);
+        });
+    KeyboardUtil.setupEditableExposedDropdown(categoryDropdown, amount, description);
     KeyboardUtil.dismissKeyboardWhenUsingDropdown(
-        categoryDropdown, amount, description);
-    KeyboardUtil.dismissKeyboardWhenUsingDropdown(
-        sourceDropdown, amount, description);
+        sourceDropdown, creditDropdown, amount, description, categoryDropdown);
 
     return new AlertDialog.Builder(requireContext())
         .setTitle(R.string.edit_expense)
@@ -112,7 +134,7 @@ public class EditExpenseDialogFragment extends DialogFragment {
               String categoryName = categoryDropdown.getText().toString().trim();
               String sourceName = sourceDropdown.getText().toString().trim();
 
-              if (TextUtils.isEmpty(desc) || TextUtils.isEmpty(amountStr)) {
+              if (TextUtils.isEmpty(amountStr)) {
                 return;
               }
 
@@ -127,12 +149,14 @@ public class EditExpenseDialogFragment extends DialogFragment {
                 return;
               }
 
-              long categoryId = -1;
-              for (Category c : categories) {
-                if (c.name.equals(categoryName)) {
-                  categoryId = c.id;
-                  break;
-                }
+              long categoryId =
+                  CategoryPickerHelper.resolveCategoryIdOrWarn(
+                      requireContext(), repository, categoryName);
+              if (categoryId < 0) {
+                return;
+              }
+              if (TextUtils.isEmpty(desc)) {
+                desc = categoryName;
               }
               long sourceId = -1;
               for (PaymentSource s : sources) {
@@ -147,31 +171,52 @@ public class EditExpenseDialogFragment extends DialogFragment {
               }
 
               long when = TransactionTimestampPicker.resolveOrNow(timestampPicker);
-              repository.updateExpense(transactionId, desc, value, categoryId, sourceId, when);
+              long pickedCreditId =
+                  creditPicker.creditIdForLabel(
+                      creditDropdown.getText() != null
+                          ? creditDropdown.getText().toString()
+                          : "");
+              Long creditEntryId = pickedCreditId > 0 ? pickedCreditId : null;
+              long pickedPlanId = planPicker.getSelectedPlanItemId();
+              Long spendPlanItemId = pickedPlanId > 0 ? pickedPlanId : null;
+              repository.updateExpense(
+                  transactionId,
+                  desc,
+                  value,
+                  categoryId,
+                  sourceId,
+                  when,
+                  creditEntryId,
+                  spendPlanItemId);
 
               if (requireActivity() instanceof MainActivity) {
-                ((MainActivity) requireActivity()).refreshCurrentTab();
-                ((MainActivity) requireActivity()).refreshHomeIfNeeded();
+                MainActivity activity = (MainActivity) requireActivity();
+                activity.refreshCurrentTab();
+                activity.refreshHomeIfNeeded();
+                activity.refreshCreditIfNeeded();
+                activity.refreshPlanIfNeeded();
               }
             })
         .setNeutralButton(
             R.string.archive_action,
             (dialog, which) ->
-                new AlertDialog.Builder(requireContext())
-                    .setTitle(R.string.delete_transaction)
-                    .setMessage(R.string.delete_transaction_message)
-                    .setPositiveButton(
-                        R.string.archive_action,
-                        (d, w) -> {
-                          repository.archiveTransaction(expenseRow);
-                          if (requireActivity() instanceof MainActivity) {
-                            MainActivity activity = (MainActivity) requireActivity();
-                            activity.refreshCurrentTab();
-                            activity.refreshHomeIfNeeded();
-                          }
-                        })
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .show())
+                DialogUi.show(
+                    new AlertDialog.Builder(requireContext())
+                        .setTitle(R.string.delete_transaction)
+                        .setMessage(R.string.delete_transaction_message)
+                        .setPositiveButton(
+                            R.string.archive_action,
+                            (d, w) -> {
+                              repository.archiveTransaction(expenseRow);
+                              dismiss();
+                              if (requireActivity() instanceof MainActivity) {
+                                MainActivity activity = (MainActivity) requireActivity();
+                                activity.refreshCurrentTab();
+                                activity.refreshHomeIfNeeded();
+                                activity.refreshCreditIfNeeded();
+                              }
+                            })
+                        .setNegativeButton(android.R.string.cancel, null)))
         .setNegativeButton(android.R.string.cancel, null)
         .create();
   }

@@ -83,11 +83,12 @@ public final class RecyclerViewMeasureUtil {
       int type = adapter.getItemViewType(i);
 
       RecyclerView.ViewHolder holder = adapter.createViewHolder(recyclerView, type);
-
+      RecyclerView.LayoutParams itemLp =
+          new RecyclerView.LayoutParams(
+              ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+      holder.itemView.setLayoutParams(itemLp);
       adapter.onBindViewHolder(holder, i);
-
       holder.itemView.measure(
-
           widthSpec, View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
 
       height += itemHeightWithMargins(holder.itemView);

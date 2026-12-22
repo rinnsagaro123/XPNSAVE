@@ -15,7 +15,6 @@ public class XpnsaveApp extends Application {
     AppDatabase database = AppDatabase.getInstance(this);
     repository = new ExpenseRepository(database);
     repository.seedDefaultsIfNeeded();
-    repository.processAutomaticPayCycle();
   }
 
   public ExpenseRepository getRepository() {

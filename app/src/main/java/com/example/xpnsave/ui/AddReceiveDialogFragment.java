@@ -9,7 +9,6 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
-import androidx.fragment.app.DialogFragment;
 import androidx.fragment.app.FragmentManager;
 
 import com.example.xpnsave.MainActivity;
@@ -27,7 +26,7 @@ import com.google.android.material.textfield.TextInputEditText;
 import java.util.ArrayList;
 import java.util.List;
 
-public class AddReceiveDialogFragment extends DialogFragment {
+public class AddReceiveDialogFragment extends AppDialogFragment {
 
   private static final String ARG_SOURCE_ID = "source_id";
 

@@ -5,6 +5,7 @@
     <color name="background">#F7F8FC</color>
     <color name="text_primary">#1A1A2E</color>
     <color name="text_secondary">#6B7280</color>
+    <color name="outline_neutral">#D1D5DB</color>
     <color name="expense_red">#E63946</color>
     <color name="balance_green">#2A9D8F</color>
     <color name="table_header_bg">#E8ECF4</color>
@@ -14,4 +15,10 @@
     <color name="chart_slice_4">#9CA3AF</color>
     <color name="chart_slice_5">#374151</color>
     <color name="chart_slice_6">#D1D5DB</color>
+    <color name="calc_surface">#1E1E1E</color>
+    <color name="calc_key_bg">#323232</color>
+    <color name="calc_equals_bg">#5DB8FC</color>
+    <color name="calc_equals_on">#1A1A2E</color>
+    <color name="calc_display_text">#FFFFFF</color>
+    <color name="calc_mem_muted">#8A8A8A</color>
 </resources>

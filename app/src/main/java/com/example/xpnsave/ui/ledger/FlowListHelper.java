@@ -2,7 +2,7 @@ package com.example.xpnsave.ui.ledger;
 
 import com.example.xpnsave.data.TransactionWithDetails;
 import com.example.xpnsave.ui.expenses.ExpenseListHelper;
-import com.example.xpnsave.ui.expenses.ExpensePeriod;
+import com.example.xpnsave.ui.expenses.LedgerListPeriod;
 import com.example.xpnsave.ui.expenses.ExpenseSort;
 
 import java.util.ArrayList;
@@ -17,7 +17,7 @@ public final class FlowListHelper {
 
   public static List<TransactionWithDetails> filterIncome(
       List<TransactionWithDetails> all,
-      ExpensePeriod period,
+      LedgerListPeriod period,
       long sourceId,
       String searchQuery,
       ExpenseSort sort) {
@@ -26,7 +26,7 @@ public final class FlowListHelper {
 
   public static List<TransactionWithDetails> filterTransfers(
       List<TransactionWithDetails> all,
-      ExpensePeriod period,
+      LedgerListPeriod period,
       long sourceId,
       String searchQuery,
       ExpenseSort sort) {
@@ -37,12 +37,11 @@ public final class FlowListHelper {
       List<TransactionWithDetails> all,
       boolean income,
       boolean transfer,
-      ExpensePeriod period,
+      LedgerListPeriod period,
       long sourceId,
       String searchQuery,
       ExpenseSort sort) {
     List<TransactionWithDetails> result = new ArrayList<>();
-    long periodStart = ExpenseListHelper.periodStartMillis(period);
     String query =
         searchQuery != null ? searchQuery.trim().toLowerCase(Locale.getDefault()) : "";
 
@@ -53,7 +52,7 @@ public final class FlowListHelper {
       if (transfer && !row.transaction.isTransfer()) {
         continue;
       }
-      if (period != ExpensePeriod.ALL && row.transaction.timestampMillis < periodStart) {
+      if (!ExpenseListHelper.isInPeriod(row.transaction.timestampMillis, period)) {
         continue;
       }
       if (sourceId > 0 && row.transaction.sourceId != sourceId) {

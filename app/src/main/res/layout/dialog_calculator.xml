@@ -1,0 +1,211 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    app:cardBackgroundColor="@color/white"
+    app:cardCornerRadius="16dp"
+    app:cardElevation="4dp"
+    app:strokeColor="@color/outline_neutral"
+    app:strokeWidth="1dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="12dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/calculator_title"
+            android:textColor="@color/text_primary"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <ImageButton
+            android:id="@+id/calculatorClose"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/close"
+            android:padding="8dp"
+            android:scaleType="centerInside"
+            android:src="@android:drawable/ic_menu_close_clear_cancel" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:background="#F3F4F6"
+        android:orientation="vertical"
+        android:paddingHorizontal="12dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="10dp">
+
+        <TextView
+            android:id="@+id/calculatorExpression"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="start"
+            android:gravity="end"
+            android:maxLines="6"
+            android:minHeight="22dp"
+            android:textColor="@color/text_secondary"
+            android:textSize="16sp" />
+
+        <TextView
+            android:id="@+id/calculatorDisplay"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:ellipsize="end"
+            android:gravity="end|center_vertical"
+            android:maxLines="1"
+            android:minHeight="40dp"
+            android:text="0"
+            android:textColor="@color/text_primary"
+            android:textSize="32sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <LinearLayout style="@style/Widget.Xpnsave.Calc.Row">
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/calcKeyPercent"
+            style="@style/Widget.Xpnsave.Calc.Key"
+            android:text="%" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/calcKeyClearEntry"
+            style="@style/Widget.Xpnsave.Calc.Key"
+            android:text="CE" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/calcKeyClear"
+            style="@style/Widget.Xpnsave.Calc.Key"
+            android:text="C" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/calcKeyBack"
+            style="@style/Widget.Xpnsave.Calc.Key"
+            android:text="⌫"
+            android:textSize="18sp" />
+    </LinearLayout>
+
+    <LinearLayout style="@style/Widget.Xpnsave.Calc.Row">
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/calcKeyReciprocal"
+            style="@style/Widget.Xpnsave.Calc.Key"
+            android:text="1/x"
+            android:textSize="13sp" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/calcKeySquare"
+            style="@style/Widget.Xpnsave.Calc.Key"
+            android:text="x²"
+            android:textSize="13sp" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/calcKeySqrt"
+            style="@style/Widget.Xpnsave.Calc.Key"
+            android:text="√"
+            android:textSize="16sp" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/calcKeyDiv"
+            style="@style/Widget.Xpnsave.Calc.Key"
+            android:text="÷" />
+    </LinearLayout>
+
+    <LinearLayout style="@style/Widget.Xpnsave.Calc.Row">
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/calcKey7"
+            style="@style/Widget.Xpnsave.Calc.Key"
+            android:tag="7"
+            android:text="7" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/calcKey8"
+            style="@style/Widget.Xpnsave.Calc.Key"
+            android:tag="8"
+            android:text="8" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/calcKey9"
+            style="@style/Widget.Xpnsave.Calc.Key"
+            android:tag="9"
+            android:text="9" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/calcKeyMul"
+            style="@style/Widget.Xpnsave.Calc.Key"
+            android:text="×" />
+    </LinearLayout>
+
+    <LinearLayout style="@style/Widget.Xpnsave.Calc.Row">
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/calcKey4"
+            style="@style/Widget.Xpnsave.Calc.Key"
+            android:tag="4"
+            android:text="4" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/calcKey5"
+            style="@style/Widget.Xpnsave.Calc.Key"
+            android:tag="5"
+            android:text="5" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/calcKey6"
+            style="@style/Widget.Xpnsave.Calc.Key"
+            android:tag="6"
+            android:text="6" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/calcKeySub"
+            style="@style/Widget.Xpnsave.Calc.Key"
+            android:text="−" />
+    </LinearLayout>
+
+    <LinearLayout style="@style/Widget.Xpnsave.Calc.Row">
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/calcKey1"
+            style="@style/Widget.Xpnsave.Calc.Key"
+            android:tag="1"
+            android:text="1" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/calcKey2"
+            style="@style/Widget.Xpnsave.Calc.Key"
+            android:tag="2"
+            android:text="2" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/calcKey3"
+            style="@style/Widget.Xpnsave.Calc.Key"
+            android:tag="3"
+            android:text="3" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/calcKeyAdd"
+            style="@style/Widget.Xpnsave.Calc.Key"
+            android:text="+" />
+    </LinearLayout>
+
+    <LinearLayout style="@style/Widget.Xpnsave.Calc.Row">
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/calcKeyNegate"
+            style="@style/Widget.Xpnsave.Calc.Key"
+            android:text="+/−"
+            android:textSize="13sp" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/calcKey0"
+            style="@style/Widget.Xpnsave.Calc.Key"
+            android:tag="0"
+            android:text="0" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/calcKeyDot"
+            style="@style/Widget.Xpnsave.Calc.Key"
+            android:tag="."
+            android:text="." />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/calcKeyEq"
+            style="@style/Widget.Xpnsave.Calc.Equals"
+            android:text="=" />
+    </LinearLayout>
+
+    </LinearLayout>
+</com.google.android.material.card.MaterialCardView>

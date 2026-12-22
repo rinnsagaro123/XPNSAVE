@@ -71,14 +71,16 @@ public final class TransactionTimestampPicker {
     if (chosenMillis > 0) {
       cal.setTimeInMillis(chosenMillis);
     }
-    new DatePickerDialog(
+    DatePickerDialog datePicker =
+        new DatePickerDialog(
             context,
             (view, year, month, day) -> {
               Calendar next = (Calendar) cal.clone();
               next.set(Calendar.YEAR, year);
               next.set(Calendar.MONTH, month);
               next.set(Calendar.DAY_OF_MONTH, day);
-              new TimePickerDialog(
+              TimePickerDialog timePicker =
+                  new TimePickerDialog(
                       context,
                       (tView, hour, minute) -> {
                         next.set(Calendar.HOUR_OF_DAY, hour);
@@ -90,12 +92,14 @@ public final class TransactionTimestampPicker {
                       },
                       cal.get(Calendar.HOUR_OF_DAY),
                       cal.get(Calendar.MINUTE),
-                      false)
-                  .show();
+                      false);
+              DialogUi.guardModal(timePicker);
+              timePicker.show();
             },
             cal.get(Calendar.YEAR),
             cal.get(Calendar.MONTH),
-            cal.get(Calendar.DAY_OF_MONTH))
-        .show();
+            cal.get(Calendar.DAY_OF_MONTH));
+    DialogUi.guardModal(datePicker);
+    datePicker.show();
   }
 }

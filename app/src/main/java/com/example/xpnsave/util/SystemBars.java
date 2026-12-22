@@ -91,6 +91,41 @@ public final class SystemBars {
   }
 
   /** Shift FAB above the navigation bar and inset from display cutouts on the side. */
+  /** Pad scrollable content above the system navigation bar (toolbar activities). */
+  public static void applyNavigationBarPadding(View contentWithBottomPadding) {
+    final int extraPx =
+        Math.round(
+            16f * contentWithBottomPadding.getResources().getDisplayMetrics().density);
+    final int baseBottom = contentWithBottomPadding.getPaddingBottom();
+    ViewCompat.setOnApplyWindowInsetsListener(
+        contentWithBottomPadding,
+        (v, insets) -> {
+          Insets nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars());
+          v.setPadding(
+              v.getPaddingLeft(), v.getPaddingTop(), v.getPaddingRight(), baseBottom + nav.bottom + extraPx);
+          return insets;
+        });
+    ViewCompat.requestApplyInsets(contentWithBottomPadding);
+  }
+
+  /** Mini FAB at bottom-start above bottom navigation (e.g. global calculator). */
+  public static void applyFabSystemBarMarginsStart(View fab) {
+    final float density = fab.getResources().getDisplayMetrics().density;
+    final int startPx = Math.round(16f * density);
+    final int aboveBottomNavPx = Math.round(72f * density);
+    ViewCompat.setOnApplyWindowInsetsListener(
+        fab,
+        (v, insets) -> {
+          Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+          ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) v.getLayoutParams();
+          lp.bottomMargin = aboveBottomNavPx + bars.bottom;
+          lp.leftMargin = startPx + bars.left;
+          v.setLayoutParams(lp);
+          return insets;
+        });
+    ViewCompat.requestApplyInsets(fab);
+  }
+
   public static void applyFabSystemBarMargins(View fab) {
     final int basePx =
         Math.round(20f * fab.getResources().getDisplayMetrics().density);
@@ -105,5 +140,20 @@ public final class SystemBars {
           return insets;
         });
     ViewCompat.requestApplyInsets(fab);
+  }
+
+  /** Home speed-dial column: pad for nav bar without shifting layout width/margins on toggle. */
+  public static void applyFabStackInsets(View stack) {
+    final int padEnd = stack.getPaddingEnd();
+    final int padBottom = stack.getPaddingBottom();
+    ViewCompat.setOnApplyWindowInsetsListener(
+        stack,
+        (v, insets) -> {
+          Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+          v.setPaddingRelative(
+              v.getPaddingStart(), v.getPaddingTop(), padEnd + bars.right, padBottom + bars.bottom);
+          return insets;
+        });
+    ViewCompat.requestApplyInsets(stack);
   }
 }

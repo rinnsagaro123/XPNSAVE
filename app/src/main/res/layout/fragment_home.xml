@@ -62,15 +62,34 @@
                             android:textColor="@color/text_secondary"
                             android:textSize="13sp" />
 
-                        <ImageButton
-                            android:id="@+id/dashboardTotalBalanceVisibilityToggle"
-                            android:layout_width="40dp"
-                            android:layout_height="40dp"
-                            android:background="?attr/selectableItemBackgroundBorderless"
-                            android:contentDescription="@string/hide_balance_amounts"
-                            android:padding="8dp"
-                            android:scaleType="centerInside"
-                            android:src="@drawable/ic_visibility_24" />
+                        <LinearLayout
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <ImageButton
+                                android:id="@+id/dashboardTotalBalanceVisibilityToggle"
+                                android:layout_width="40dp"
+                                android:layout_height="40dp"
+                                android:background="?attr/selectableItemBackgroundBorderless"
+                                android:contentDescription="@string/hide_balance_amounts"
+                                android:padding="8dp"
+                                android:scaleType="centerInside"
+                                android:src="@drawable/ic_visibility_24" />
+
+                            <ImageButton
+                                android:id="@+id/homeLogPeriodSettings"
+                                android:layout_width="40dp"
+                                android:layout_height="40dp"
+                                android:layout_marginStart="2dp"
+                                android:background="?attr/selectableItemBackgroundBorderless"
+                                android:contentDescription="@string/home_log_period_settings"
+                                android:padding="8dp"
+                                android:scaleType="centerInside"
+                                android:src="@drawable/ic_settings_24"
+                                app:tint="@color/text_secondary" />
+                        </LinearLayout>
                     </LinearLayout>
 
                     <TextView
@@ -83,11 +102,19 @@
                         android:textSize="32sp"
                         android:textStyle="bold" />
 
+                    <TextView
+                        android:id="@+id/homeLogPeriodLabel"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp" />
 
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
             <LinearLayout
+                android:id="@+id/dashboardExpensesReceivedRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
@@ -118,22 +145,11 @@
                             android:orientation="horizontal">
 
                             <TextView
-                                android:layout_width="0dp"
+                                android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_weight="1"
                                 android:text="@string/total_expenses"
                                 android:textColor="@color/text_secondary"
                                 android:textSize="12sp" />
-
-                            <ImageButton
-                                android:id="@+id/expensePeriodSettings"
-                                android:layout_width="36dp"
-                                android:layout_height="36dp"
-                                android:background="?attr/selectableItemBackgroundBorderless"
-                                android:contentDescription="@string/dashboard_period_settings"
-                                android:padding="6dp"
-                                android:scaleType="centerInside"
-                                android:src="@drawable/ic_settings_24" />
                         </LinearLayout>
 
                         <TextView
@@ -188,22 +204,11 @@
                             android:orientation="horizontal">
 
                             <TextView
-                                android:layout_width="0dp"
+                                android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_weight="1"
                                 android:text="@string/total_received"
                                 android:textColor="@color/text_secondary"
                                 android:textSize="12sp" />
-
-                            <ImageButton
-                                android:id="@+id/receivedPeriodSettings"
-                                android:layout_width="36dp"
-                                android:layout_height="36dp"
-                                android:background="?attr/selectableItemBackgroundBorderless"
-                                android:contentDescription="@string/dashboard_period_settings"
-                                android:padding="6dp"
-                                android:scaleType="centerInside"
-                                android:src="@drawable/ic_settings_24" />
                         </LinearLayout>
 
                         <TextView
@@ -228,12 +233,55 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
-                            android:text="@string/tap_for_wallet"
+                            android:text="@string/tap_for_received"
                             android:textColor="@color/text_secondary"
                             android:textSize="10sp" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
             </LinearLayout>
+
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/totalCreditCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:clickable="true"
+                android:focusable="true"
+                app:cardCornerRadius="16dp"
+                app:cardElevation="2dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/total_credit"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/dashboardTotalCredit"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="₱0.00"
+                        android:textColor="@color/expense_red"
+                        android:textSize="20sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="@string/tap_for_credit"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="10sp" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
 
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
@@ -309,55 +357,62 @@
 
     <LinearLayout
         android:id="@+id/homeFabStack"
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_gravity="bottom|end"
-        android:layout_marginEnd="20dp"
-        android:layout_marginBottom="16dp"
+        android:layout_gravity="bottom"
+        android:paddingEnd="@dimen/home_fab_margin_end"
+        android:paddingBottom="16dp"
         android:clickable="false"
-        android:elevation="6dp"
+        android:clipChildren="false"
+        android:clipToPadding="false"
         android:focusable="false"
         android:gravity="end"
         android:orientation="vertical">
 
-        <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/homeFabLogIncome"
-            android:layout_width="wrap_content"
+            style="@style/Widget.Xpnsave.HomeFab.MenuButton"
+            android:layout_width="@dimen/home_fab_menu_width"
             android:layout_height="wrap_content"
+            android:layout_gravity="end"
             android:layout_marginBottom="12dp"
             android:contentDescription="@string/home_action_log_income"
             android:text="@string/home_action_log_income"
             android:visibility="gone"
-            app:icon="@drawable/ic_wallet_24"
-            app:iconTint="@color/white" />
+            app:icon="@drawable/ic_wallet_24" />
 
-        <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/homeFabLogTransfer"
-            android:layout_width="wrap_content"
+            style="@style/Widget.Xpnsave.HomeFab.MenuButton"
+            android:layout_width="@dimen/home_fab_menu_width"
             android:layout_height="wrap_content"
+            android:layout_gravity="end"
             android:layout_marginBottom="12dp"
             android:contentDescription="@string/home_action_log_transfer"
             android:text="@string/home_action_log_transfer"
             android:visibility="gone"
-            app:icon="@drawable/ic_transfer_24"
-            app:iconTint="@color/white" />
+            app:icon="@drawable/ic_transfer_24" />
 
-        <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/homeFabLogExpense"
-            android:layout_width="wrap_content"
+            style="@style/Widget.Xpnsave.HomeFab.MenuButton"
+            android:layout_width="@dimen/home_fab_menu_width"
             android:layout_height="wrap_content"
+            android:layout_gravity="end"
             android:layout_marginBottom="12dp"
             android:contentDescription="@string/home_action_log_expense"
             android:text="@string/home_action_log_expense"
             android:visibility="gone"
-            app:icon="@drawable/ic_expenses_24"
-            app:iconTint="@color/white" />
+            app:icon="@drawable/ic_expenses_24" />
 
         <com.google.android.material.floatingactionbutton.FloatingActionButton
             android:id="@+id/homeAddFab"
+            style="@style/Widget.Xpnsave.HomeFab.Main"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_gravity="end"
             android:contentDescription="@string/home_add_fab"
+            app:shapeAppearanceOverlay="@style/ShapeAppearanceOverlay.Xpnsave.HomeFab"
             app:srcCompat="@android:drawable/ic_input_add"
             app:tint="@color/white" />
     </LinearLayout>

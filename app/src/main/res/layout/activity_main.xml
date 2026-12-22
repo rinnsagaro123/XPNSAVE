@@ -31,4 +31,19 @@
             app:menu="@menu/footer_menu" />
     </LinearLayout>
 
+    <com.google.android.material.floatingactionbutton.FloatingActionButton
+        android:id="@+id/globalCalculatorFab"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:contentDescription="@string/calculator_title"
+        app:backgroundTint="@color/white"
+        app:borderWidth="1dp"
+        app:elevation="8dp"
+        app:fabCustomSize="56dp"
+        app:maxImageSize="28dp"
+        app:shapeAppearanceOverlay="@style/ShapeAppearanceOverlay.Xpnsave.CalcFab"
+        app:srcCompat="@drawable/ic_calculator_24"
+        app:tint="@color/text_primary" />
+
+    <include layout="@layout/overlay_app_lock" />
 </FrameLayout>

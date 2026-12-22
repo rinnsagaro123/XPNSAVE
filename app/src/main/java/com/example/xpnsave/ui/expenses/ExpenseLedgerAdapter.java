@@ -1,5 +1,6 @@
 package com.example.xpnsave.ui.expenses;
 
+import android.text.TextUtils;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -7,6 +8,7 @@ import android.widget.ImageButton;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.example.xpnsave.R;
@@ -43,6 +45,36 @@ public class ExpenseLedgerAdapter extends RecyclerView.Adapter<RecyclerView.View
     notifyDataSetChanged();
   }
 
+  public int getLoadedTransactionCount() {
+    int count = 0;
+    for (ExpenseListItem item : items) {
+      if (item.type == ExpenseListItem.TYPE_TRANSACTION) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  /** Appends rows; drops a duplicate day header if it matches the list tail. */
+  public void appendItems(List<ExpenseListItem> more) {
+    if (more == null || more.isEmpty()) {
+      return;
+    }
+    int start = items.size();
+    List<ExpenseListItem> toAdd = more;
+    if (!items.isEmpty()
+        && more.get(0).type == ExpenseListItem.TYPE_HEADER
+        && items.get(items.size() - 1).type == ExpenseListItem.TYPE_HEADER
+        && items.get(items.size() - 1).headerLabel.equals(more.get(0).headerLabel)) {
+      toAdd = more.subList(1, more.size());
+      if (toAdd.isEmpty()) {
+        return;
+      }
+    }
+    items.addAll(toAdd);
+    notifyItemRangeInserted(start, toAdd.size());
+  }
+
   public void setListener(Listener listener) {
     this.listener = listener;
   }
@@ -76,10 +108,31 @@ public class ExpenseLedgerAdapter extends RecyclerView.Adapter<RecyclerView.View
     }
     TransactionWithDetails row = item.transaction;
     TransactionHolder tx = (TransactionHolder) holder;
-    tx.description.setText(row.transaction.description);
-    tx.amount.setText(MoneyFormat.format(row.transaction.amount));
-    tx.category.setText(row.category != null ? row.category.name : "—");
-    tx.source.setText(row.paymentSource != null ? row.paymentSource.name : "—");
+    String rawDesc =
+        row.transaction.description != null ? row.transaction.description.trim() : "";
+    String categoryName = row.category != null ? row.category.name : "—";
+    if (TextUtils.isEmpty(rawDesc)) {
+      tx.description.setText(tx.itemView.getContext().getString(R.string.expense_no_description));
+      tx.description.setAlpha(0.55f);
+    } else {
+      tx.description.setText(rawDesc);
+      tx.description.setAlpha(1f);
+    }
+    String amountText = MoneyFormat.format(row.transaction.amount);
+    tx.amount.setText("−" + amountText);
+    tx.amount.setTextColor(
+        ContextCompat.getColor(tx.itemView.getContext(), R.color.expense_red));
+    tx.category.setText(
+        tx.itemView.getContext().getString(R.string.expense_row_spent_for, categoryName));
+    if (row.paymentSource != null) {
+      tx.source.setVisibility(View.VISIBLE);
+      tx.source.setText(
+          tx.itemView
+              .getContext()
+              .getString(R.string.expense_row_paid_via, row.paymentSource.name));
+    } else {
+      tx.source.setVisibility(View.GONE);
+    }
     tx.date.setText(timeFormat.format(new Date(row.transaction.timestampMillis)));
 
     if (item.hasBalanceTimeline()) {
