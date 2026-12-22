@@ -25,7 +25,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase;
       PlanCategoryFundWallet.class,
       PlanCategoryFolder.class
     },
-    version = 25,
+    version = 26,
     exportSchema = false)
 public abstract class AppDatabase extends RoomDatabase {
 
@@ -157,21 +157,21 @@ public abstract class AppDatabase extends RoomDatabase {
                   + "budgetAmount REAL NOT NULL, "
                   + "sortOrder INTEGER NOT NULL, "
                   + "createdAtMillis INTEGER NOT NULL)");
-          long now = System.currentTimeMillis();
-          db.execSQL(
-              "INSERT INTO spend_plan_groups (title, budgetAmount, sortOrder, createdAtMillis) "
-                  + "VALUES ('Initial future expenses', 0, 0, "
-                  + now
-                  + ")");
-          db.execSQL(
-              "INSERT INTO spend_plan_groups (title, budgetAmount, sortOrder, createdAtMillis) "
-                  + "VALUES ('Next year expenses', 0, 1, "
-                  + now
-                  + ")");
           if (!spendPlanItemsHasColumn(db, "groupId")) {
             db.execSQL(
                 "ALTER TABLE spend_plan_items ADD COLUMN groupId INTEGER NOT NULL DEFAULT 1");
             db.execSQL("UPDATE spend_plan_items SET groupId = 1");
+            try (android.database.Cursor itemCount =
+                db.query("SELECT COUNT(*) FROM spend_plan_items")) {
+              if (itemCount.moveToFirst() && itemCount.getInt(0) > 0) {
+                long now = System.currentTimeMillis();
+                db.execSQL(
+                    "INSERT INTO spend_plan_groups (title, budgetAmount, sortOrder, "
+                        + "createdAtMillis) VALUES ('Planned spending', 0, 0, "
+                        + now
+                        + ")");
+              }
+            }
           }
         }
       };
@@ -363,6 +363,14 @@ public abstract class AppDatabase extends RoomDatabase {
         @Override
         public void migrate(@NonNull SupportSQLiteDatabase db) {
           rebuildPlanCategoryTablesForRoom(db);
+        }
+      };
+
+  private static final Migration MIGRATION_25_26 =
+      new Migration(25, 26) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase db) {
+          SpendPlanLegacySeeds.clearEmptyLegacySeedGroups(db);
         }
       };
 
@@ -862,7 +870,8 @@ public abstract class AppDatabase extends RoomDatabase {
                       MIGRATION_21_22,
                       MIGRATION_22_23,
                       MIGRATION_23_24,
-                      MIGRATION_24_25)
+                      MIGRATION_24_25,
+                      MIGRATION_25_26)
                   .allowMainThreadQueries()
                   .build();
         }

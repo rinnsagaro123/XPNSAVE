@@ -21,7 +21,6 @@ import com.example.xpnsave.XpnsaveApp;
 import com.example.xpnsave.data.ExpenseRepository;
 import com.example.xpnsave.ui.archive.ArchiveActivity;
 import com.example.xpnsave.ui.categories.CategoriesActivity;
-import com.example.xpnsave.ui.categories.CategoryMoneyTotalsActivity;
 import com.example.xpnsave.ui.help.MoneyMovesHelpDialog;
 import com.example.xpnsave.util.AppLockHelper;
 import com.example.xpnsave.util.DialogUi;
@@ -110,12 +109,6 @@ public class ProfileFragment extends Fragment {
     view.findViewById(R.id.openCategories)
         .setOnClickListener(
             v -> startActivity(new Intent(requireContext(), CategoriesActivity.class)));
-
-    view.findViewById(R.id.openCategoryMoneyTotals)
-        .setOnClickListener(
-            v ->
-                startActivity(
-                    new Intent(requireContext(), CategoryMoneyTotalsActivity.class)));
 
     view.findViewById(R.id.openArchive)
         .setOnClickListener(
